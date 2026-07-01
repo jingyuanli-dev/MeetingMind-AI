@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from app.pipeline.extract_minutes import extract_minutes
+from app.pipeline import extract_minutes
 from app.services.llm_client import MockLLM
 
 ROOT = Path(__file__).resolve().parents[2]

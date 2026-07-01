@@ -1,5 +1,6 @@
-import os
+﻿import os
 
 import pytest
 
-os.environ.setdefault("ASR_PROVIDER", "mock")
+os.environ.setdefault("LLM_PROVIDER", "mock")
+

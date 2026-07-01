@@ -1,4 +1,4 @@
-import os
+﻿import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -14,17 +14,16 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 LOG_DIR = Path(os.getenv("LOG_DIR", str(PROJECT_ROOT / "log")))
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
-LLM_MODEL = os.getenv("LLM_MODEL", "gpt-4o")
-ASR_MODEL = os.getenv("ASR_MODEL", "whisper-1")
-ASR_PROVIDER = os.getenv("ASR_PROVIDER", "openai")
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
+OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "")
+OPENAI_MODEL = os.getenv("OPENAI_MODEL") or os.getenv("LLM_MODEL", "gpt-4o")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", OPENROUTER_API_KEY)
+LLM_MODEL = OPENAI_MODEL
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "openai")
 UPLOAD_MAX_SIZE_MB = int(os.getenv("UPLOAD_MAX_SIZE_MB", "100"))
-ASR_MAX_SIZE_MB = int(os.getenv("ASR_MAX_SIZE_MB", "25"))
 INDUSTRY = os.getenv("INDUSTRY", "software_dev")
 
-AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a"}
 DOC_EXTENSIONS = {".txt", ".srt"}
-ALLOWED_EXTENSIONS = AUDIO_EXTENSIONS | DOC_EXTENSIONS
+ALLOWED_EXTENSIONS = DOC_EXTENSIONS
 
 UPLOAD_MAX_BYTES = UPLOAD_MAX_SIZE_MB * 1024 * 1024
-ASR_MAX_BYTES = ASR_MAX_SIZE_MB * 1024 * 1024

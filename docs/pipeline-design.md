@@ -74,8 +74,6 @@ ProgressCallback = Callable[[str, dict], None]
 | `extracting` | 25–85（四 extractor 各 ~15） |
 | `validating` | 85–100 |
 
-ASR 阶段（`name: "asr"`）由 `MinutesService` 在 Pipeline 外推送，progress 0–100 独立计算。
-
 ### 2.3 异常传播
 
 - Pipeline 内部未捕获异常 → `MinutesService` 捕获 → WS 推送 `error`（`pipeline_failed` 或具体 code）
@@ -87,9 +85,9 @@ ASR 阶段（`name: "asr"`）由 `MinutesService` 在 Pipeline 外推送，progr
 
 | 项 | 设计 |
 | --- | --- |
-| 输入 | 原始转写字符串（ASR 或 TranscriptParser 输出） |
+| 输入 | 原始转写字符串（`parse_transcript` 输出；SRT 含时间轴，在此阶段剥离） |
 | 输出 | `PreprocessedTranscript(text: str, speakers: list[str], chunks: list[str])` |
-| 清洗 | 去 BOM、统一换行、合并连续空行、trim |
+| 清洗 | 去 BOM、统一换行、合并连续空行、trim；`.srt` 额外剥离序号行与时间轴行 |
 | 说话人 | 识别 `[Name]:` / `Name：` 前缀；无法识别则 `speaker=None` |
 | 分块 | MVP：`MAX_CHARS=12000`；超长调用 `ChunkSummarizer` stub（截断 + log）；分块边界优先段落 |
 | 回调 | `on_progress("stage", {"name": "preprocessing", "progress": N})` |
@@ -229,7 +227,7 @@ MVP 内置：
 
 ## 8. 测试契约 — MockLLM
 
-pytest 环境下 `ASR_PROVIDER=mock`；MockLLM 按输入关键词返回固定 JSON，确保 `test_pipeline.py` 可验收三份 mock 转写。
+pytest 环境下 `LLM_PROVIDER=mock`；MockLLM 按输入关键词返回固定 JSON，确保 `test_pipeline.py` 可验收三份 mock 转写。
 
 ### 8.1 匹配规则
 
@@ -256,21 +254,11 @@ class MockLLM:
 | `test_pipeline.py::test_tech_review` | `data/mock_transcripts/tech_review.txt` | `scene_id=="tech_review"`，`len(decisions)>=1` |
 | `test_pipeline.py::test_general_fallback` | `data/mock_transcripts/general_mixed.txt` | `scene_id=="general"`，四块非空 |
 
-`MockASR` / `MockLLM` 仅在 pytest 环境启用，生产走 OpenAI API。
+`MockLLM` 仅在 pytest 环境启用，生产走 OpenAI API。
 
-### 8.4 MockASR 契约
+### 8.4 MockLLM 契约
 
-pytest 环境下 `ASR_PROVIDER=mock` 时，`ASRService.transcribe(audio_path)` 由 MockASR 实现：
-
-| 项 | 约定 |
-| --- | --- |
-| 输入 | REST 上传落盘的音频文件路径（与真实 Whisper 相同签名） |
-| 输出 | 固定转写文本字符串 |
-| 文本来源 | 优先读 `data/mock_transcripts/` 下与测试用例对应的 fixture；或读同目录 **同名 `.txt` companion**（如 `uploads/xxx.wav` → 读 `xxx.txt`）；无 companion 时返回内置默认短文本 |
-| 进度 | 推送 `stage(asr, progress=0)` → 转写完成 → `stage(asr, progress=100)`（两步，无中间假进度） |
-| 接口 | 与 `ASRService.transcribe(audio_path, on_progress?)` 一致；`on_progress` 可选回调 |
-
-MockASR **不**调用 OpenAI；与 MockLLM 配合完成 `test_api.py` / `test_pipeline.py` 全链路验收。
+pytest 环境下 `LLM_PROVIDER=mock` 时启用 `MockLLM`：按输入关键词返回固定 JSON，不调用 OpenAI API。配合 `test_api.py` / `test_pipeline.py` 完成全链路验收。
 
 ---
 
@@ -284,4 +272,4 @@ MockASR **不**调用 OpenAI；与 MockLLM 配合完成 `test_api.py` / `test_pi
 | `NLIValidator` | 子串包含检查 |
 | `FormalityAdapter` | 返回原 Prompt，注释预留 |
 
-音频路径：`ASRService.transcribe()` → 文本 → `extract_minutes()`；文档路径：`TranscriptParser` → 跳过 ASR → `extract_minutes()`。
+转写路径：`parse_transcript()` → `preprocess_transcript(source_format)`（SRT 剥离时间轴）→ `extract_minutes()`。

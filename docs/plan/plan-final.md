@@ -30,13 +30,13 @@
 ```mermaid
 flowchart TB
     subgraph web [Web应用 Vue3]
-        Upload[上传音频或转写文本]
+        Upload[上传转写文本 .txt/.srt]
         WS[WebSocket接收流式事件]
         UI[增量渲染结构化纪要]
     end
 
     subgraph backend [后端 FastAPI]
-        ASR[OpenAI Whisper API]
+        Parse[parse_transcript]
         Stage1[步骤1 预处理]
         Stage2[步骤2 场景分类与Prompt路由]
         Stage3[步骤3 multi-agent分块提取]
@@ -44,9 +44,8 @@ flowchart TB
         Mongo[(MongoDB)]
     end
 
-    Upload -->|REST| ASR
-    ASR --> Stage1
-    Upload -->|文本跳过ASR| Stage1
+    Upload -->|REST| Parse
+    Parse --> Stage1
     Stage1 --> Stage2 --> Stage3 --> Stage4
     Stage4 -->|WS stream| WS
     Stage4 --> Mongo
@@ -324,20 +323,11 @@ MeetingMind-AI/
   - `tech_review.txt` — 技术评审会专项样例
   - `general_mixed.txt` — 混合/边界会议，验证低置信度回退 `general`
 - `brainstorm` / `cross_team` 等预留场景暂不配 mock，二期按 `SceneProvider` 模板新增
-- MockLLM / **MockASR** 仅在 pytest 环境启用（`ASR_PROVIDER=mock`）
+- MockLLM / **MockLLM** 仅在 pytest 环境启用（`LLM_PROVIDER=mock`）
 
-### 4.6 ASR 语音转写
+### 4.6 输入格式
 
-| 项 | 方案 |
-| --- | --- |
-| **生产默认** | OpenAI Whisper API（`whisper-1`） |
-| **测试** | `MockASR`（`ASR_PROVIDER=mock`） |
-| **SDK** | 与 LLM 共用 `openai` Python SDK、`OPENAI_API_KEY` |
-| **语言** | 默认 `zh`（开发行业中文会议） |
-| **输出** | 纯文本；`verbose_json` 含 segments 时间戳 |
-| **限制** | 无说话人分离；单文件 ≤25MB |
-
-选型背景见 [ADR-002 附录](../logs/adr/002-mvp-tech-stack-scheme-a.md#附录asr-语音转写选型)。
+MVP 仅接受转写文档（`.txt` / `.srt`），不含音频 ASR。测试环境 `LLM_PROVIDER=mock` 启用 MockLLM。
 
 ---
 
@@ -362,7 +352,7 @@ MeetingMind-AI/
 | 4 | Vue 单页 `MeetingView.vue`（`UploadPanel` + `ResultPanel` 流式渲染） | P0 |
 | 5 | 3 份 mock 转写（2 专项 + 1 general 边界）+ pytest | P0 |
 | 6 | Task 01–03 精简文档 + README | P1 |
-| 7 | OpenAI Whisper ASR + OpenAI LLM（`ASR_PROVIDER=openai`） | P0 |
+| 7 | OpenAI 兼容 LLM（`LLM_PROVIDER=openai`） | P0 |
 | 8 | 正式度/其他行业/长文本摘要/faster-whisper | 接口预留 |
 
 ---

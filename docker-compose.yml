@@ -1,4 +1,4 @@
-services:
+﻿services:
   app:
     build:
       context: .
@@ -10,12 +10,12 @@ services:
       DATA_DIR: /data
       UPLOAD_DIR: /data/uploads
       LOG_DIR: /log
-      ASR_PROVIDER: ${ASR_PROVIDER:-mock}
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-deepseek-v4-pro}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      LLM_MODEL: ${LLM_MODEL:-gpt-4o}
-      ASR_MODEL: ${ASR_MODEL:-whisper-1}
       UPLOAD_MAX_SIZE_MB: ${UPLOAD_MAX_SIZE_MB:-100}
-      ASR_MAX_SIZE_MB: ${ASR_MAX_SIZE_MB:-25}
       INDUSTRY: ${INDUSTRY:-software_dev}
     volumes:
       - ./data:/data
@@ -25,8 +25,8 @@ services:
 
   frontend:
     build:
-      context: .
-      dockerfile: frontend/Dockerfile
+      context: ./frontend
+      dockerfile: Dockerfile
     ports:
       - "5173:80"
     depends_on:

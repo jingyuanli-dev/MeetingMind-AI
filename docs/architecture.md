@@ -31,7 +31,7 @@ flowchart TB
 
     subgraph application [应用层]
         UploadSvc[上传与文件识别]
-        TransSvc[转写服务 ASR]
+        TransParser[转写解析 TranscriptParser]
         MinutesSvc[纪要生成服务]
         StreamSvc[流式事件推送]
     end
@@ -53,10 +53,10 @@ flowchart TB
     WebUI --> WS
     REST --> UploadSvc
     WS --> StreamSvc
-    UploadSvc --> TransSvc
+    UploadSvc --> TransParser
     UploadSvc --> MinutesSvc
     MinutesSvc --> StreamSvc
-    TransSvc --> MinutesSvc
+    TransParser --> MinutesSvc
     MinutesSvc --> Pre --> Cls --> Ext --> Merge --> Val
     Ext --> LLM
     Cls --> LLM
@@ -72,10 +72,10 @@ flowchart TB
 | Vue 前端 | 见 [ui-spec.md](ui-spec.md) |
 | REST API | 见 [api-spec.md §2](api-spec.md#2-rest-api) |
 | WebSocket | 见 [api-spec.md §3](api-spec.md#3-websocket) |
-| `MinutesService` | 应用层：协调 ASR / 解析、`extract_minutes()`、`TaskManager`、WS 推送 |
+| `MinutesService` | 应用层：协调解析与 Pipeline、`extract_minutes()`、`TaskManager`、WS 推送 |
 | `app/pipeline/` | 会议纪要提取 workflow 领域层；详见 [pipeline-design.md](pipeline-design.md) |
 | `TaskManager` | 内存：运行时 `TaskStatus`、进度、可选完成态缓存；进程重启后丢失 |
-| ASR / LLM | 接口 + Mock；生产接 OpenAI |
+| LLM | 接口 + Mock；生产接 OpenAI 兼容 API |
 
 ### 1.3 MVP 部署视图
 
@@ -105,7 +105,7 @@ flowchart LR
 | `partial_*` | WebSocket 增量字段推送事件；见 [api-spec.md §3](api-spec.md#3-websocket) |
 | `classified_scene` | WebSocket 场景分类结果事件；见 [api-spec.md §3](api-spec.md#3-websocket) |
 | `original_content` | 数据可追溯字段；结构化实体指向原文片段 |
-| MockASR / MockLLM | 测试替身（test double）；pytest 环境替代 OpenAI 调用 |
+| MockLLM / MockLLM | 测试替身（test double）；pytest 环境替代 OpenAI 调用 |
 
 ---
 
@@ -126,7 +126,7 @@ MVP 采用 **纯内存存储**（无数据库）：
 
 ### 2.1 TaskManager 与 MinutesService 编排
 
-REST 上传仅创建任务并落盘文件；**Pipeline 在 WebSocket 首次连接时启动**，由 `MinutesService` 协调 ASR / 解析、`extract_minutes()` 与 WS 推送。
+REST 上传仅创建任务并落盘文件；**Pipeline 在 WebSocket 首次连接时启动**，由 `MinutesService` 协调解析、`extract_minutes()` 与 WS 推送。
 
 #### TaskStatus 字段
 
@@ -134,7 +134,7 @@ REST 上传仅创建任务并落盘文件；**Pipeline 在 WebSocket 首次连�
 | --- | --- | --- |
 | `meeting_id` | `str` | REST 返回的任务标识 |
 | `file_path` | `str` | 上传文件在 `uploads/` 下的路径 |
-| `input_type` | `Literal["audio", "document"]` | 语音走 ASR；文档经 `TranscriptParser` 跳过 ASR |
+| `file_type` | `Literal["document"]` | 转写文档；经 `parse_transcript` 读取原文 |
 | `scene_override` | `str \| None` | 用户指定场景（`progress_sync` / `tech_review` / `general`）；`None` 表示自动识别 |
 | `status` | `Literal["pending", "running", "complete", "failed"]` | 任务生命周期 |
 
@@ -170,11 +170,10 @@ REST 上传仅创建任务并落盘文件；**Pipeline 在 WebSocket 首次连�
 | 通信 | 见 [api-spec.md](api-spec.md) |
 | 纪要提取 workflow | OpenAI API + multi-agent 编排（`backend/app/pipeline/`）；详见 [pipeline-design.md](pipeline-design.md) |
 | 校验 | Pydantic v2 |
-| LLM | openai SDK |
-| ASR | OpenAI Whisper API（`whisper-1`）；测试 MockASR |
+| LLM | openai SDK；测试 `LLM_PROVIDER=mock` 启用 MockLLM |
 | 测试 | pytest + httpx + pytest-asyncio |
 
-> 流式 vs 同步方案对比见 [ADR-002](logs/adr/002-mvp-tech-stack-scheme-a.md)（含 ASR 附录）。
+> 流式 vs 同步方案对比见 [ADR-002](logs/adr/002-mvp-tech-stack-scheme-a.md)。
 
 ---
 
@@ -198,13 +197,12 @@ REST 上传仅创建任务并落盘文件；**Pipeline 在 WebSocket 首次连�
 | `IndustryProvider` | `get_prompt_addon(industry)` | 仅 `software_dev` 返回术语/角色词表；其他 industry 抛 `NotImplementedError` 或 fallback 到 software_dev 模板 |
 | `FormalityAdapter` | `adjust_prompt(formality)` | 返回原 Prompt，注释预留 |
 | `ChunkSummarizer` | `summarize_chunks(text)` | 超长文本直接截断 + TODO 日志 |
-| `ASRService` | `transcribe(audio_path)` | 接口 + Mock；真实 Whisper 按环境变量启用 |
-| `TranscriptParser` | `parse_transcript(path)` | `.txt` / `.srt` → 统一纯文本；文档上传路径跳过 ASR。**.srt**：去掉序号行与时间轴行，拼接对白为纯文本（详见 [api-spec.md §8.1](api-spec.md#81-转写文档解析)） |
+| `TranscriptParser` | `parse_transcript(path)` | `.txt` / `.srt` 原样读取 UTF-8 文本；SRT 时间轴在 `preprocess_transcript` 剥离（详见 [api-spec.md §8.1](api-spec.md#81-转写文档解析)） |
 | `TranscriptParser`（预留） | `.json` / `.vtt` | MVP 不实现；二期按同接口扩展 |
 | `NLIValidator` | `verify_original_content(text, original_content)` | 仅子串包含检查 |
 | 其他行业 | `medical / legal / ...` | 文档说明：复制 `software_dev` 模板接入 |
 
-音频走 `ASRService.transcribe()`；文档上传经 `TranscriptParser` 后跳过 ASR，直接进入 Preprocessor。
+转写文档经 `parse_transcript` → `preprocess_transcript`（SRT 剥离时间轴）→ Pipeline。
 
 ### 4.3 开发行业（software_dev）内置内容
 
@@ -271,8 +269,7 @@ MeetingMind-AI/
 │   │   │   ├── upload_service.py          # 上传校验 + 文件存储
 │   │   │   ├── task_manager.py            # 内存运行时状态
 │   │   │   ├── minutes_service.py         # 协调 pipeline + WS（含 stream 推送）
-│   │   │   ├── transcript_parser.py       # .txt / .srt
-│   │   │   ├── asr_service.py             # mock + whisper
+│   │   │   ├── transcript_parser.py       # .txt / .srt 原样读取
 │   │   │   └── llm_client.py              # mock + openai
 │   │   ├── pipeline/                      # 见 pipeline-design.md
 │   │   │   ├── extract_minutes.py         # extract_minutes() 编排入口
@@ -306,7 +303,7 @@ MeetingMind-AI/
 | REST 上传 / health | `app/api/routes/meetings.py` |
 | WebSocket | `app/api/routes/ws_meetings.py` |
 | `UploadSvc` | `app/services/upload_service.py` |
-| `TransSvc` / ASR | `app/services/asr_service.py` |
+| `TranscriptParser` | `app/services/transcript_parser.py` |
 | `MinutesSvc` | `app/services/minutes_service.py` |
 | 运行时任务状态 | `app/services/task_manager.py` |
 | `extract_minutes()` | `app/pipeline/extract_minutes.py` |
@@ -329,7 +326,7 @@ MeetingMind-AI/
 | `backend/tests/test_api.py` | REST + WS 集成 |
 | `backend/tests/test_pipeline.py` | `extract_minutes()` 端到端（MockLLM） |
 
-`MockASR` / `MockLLM` 仅在 pytest 环境启用（`ASR_PROVIDER=mock`）。MockLLM 契约见 [pipeline-design.md §8](pipeline-design.md#8-测试契约--mockllm)。
+`MockLLM` / `MockLLM` 仅在 pytest 环境启用（`LLM_PROVIDER=mock`）。MockLLM 契约见 [pipeline-design.md §8](pipeline-design.md#8-测试契约--mockllm)。
 
 ---
 

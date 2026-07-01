@@ -1,11 +1,11 @@
-# MeetingMind-AI
+﻿# MeetingMind-AI
 
-AI 驱动的会议纪要生成 MVP：上传语音或转写文档，通过 WebSocket 流式返回结构化纪要。
+AI 驱动的会议纪要生成 MVP：上传会议转写文档（.txt / .srt），通过 WebSocket 流式返回结构化纪要。
 
 ## Docker 部署（推荐）
 
 ```bash
-copy .env.example .env   # 可选；默认 ASR_PROVIDER=mock 无需 API Key
+copy .env.example .env   # 可选；默认 LLM_PROVIDER=mock 无需 API Key
 docker-compose up --build
 ```
 
@@ -21,7 +21,7 @@ docker-compose up --build
 - `./data` → 容器 `/data`（mock 转写、上传文件）
 - `./log` → 容器 `/log`
 
-生产环境在 `.env` 中设置 `ASR_PROVIDER=openai` 并填入 `OPENAI_API_KEY`。
+生产环境在 `.env` 中填入 `OPENROUTER_API_KEY`，并按需设置 `OPENAI_BASE_URL`、`OPENAI_MODEL`；
 
 ## 快速开始
 
@@ -50,7 +50,7 @@ npm run dev
 
 ```bash
 cd backend
-set ASR_PROVIDER=mock
+set LLM_PROVIDER=mock
 pytest -v
 ```
 
@@ -63,7 +63,7 @@ pytest -v
 
 ## 环境变量
 
-见 `.env.example`。测试环境设置 `ASR_PROVIDER=mock` 启用 MockASR / MockLLM，无需 OpenAI API Key。
+见 `.env.example`。测试环境设置 `LLM_PROVIDER=mock` 启用 MockLLM，无需 OpenAI API Key。
 
 ## 端到端流程
 
@@ -71,3 +71,4 @@ pytest -v
 2. 连接 WS `/ws/meetings/{meeting_id}` 订阅进度与纪要
 3. 后端 Pipeline：预处理 → 场景分类 → 四路提取 → 合并校验
 4. 前端收到 `complete` 事件后可导出 JSON
+

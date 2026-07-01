@@ -1,11 +1,11 @@
-import json
+﻿import json
 import logging
 import re
 from typing import Protocol
 
 from openai import AsyncOpenAI
 
-from app.config import ASR_PROVIDER, LLM_MODEL, OPENAI_API_KEY
+from app.config import LLM_PROVIDER, OPENAI_BASE_URL, OPENAI_MODEL, OPENROUTER_API_KEY
 
 logger = logging.getLogger(__name__)
 
@@ -16,11 +16,14 @@ class LLMClient(Protocol):
 
 class OpenAILLM:
     def __init__(self) -> None:
-        self._client = AsyncOpenAI(api_key=OPENAI_API_KEY)
+        kwargs: dict = {"api_key": OPENROUTER_API_KEY}
+        if OPENAI_BASE_URL:
+            kwargs["base_url"] = OPENAI_BASE_URL
+        self._client = AsyncOpenAI(**kwargs)
 
     async def chat_json(self, system: str, user: str) -> dict:
         resp = await self._client.chat.completions.create(
-            model=LLM_MODEL,
+            model=OPENAI_MODEL,
             messages=[
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
@@ -172,6 +175,7 @@ def _mock_general_bundle(text: str) -> dict:
 
 
 def create_llm_client() -> LLMClient:
-    if ASR_PROVIDER == "mock" or not OPENAI_API_KEY:
+    if LLM_PROVIDER == "mock" or not OPENROUTER_API_KEY:
         return MockLLM()
     return OpenAILLM()
+

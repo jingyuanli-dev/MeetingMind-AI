@@ -1,4 +1,4 @@
-import uuid
+﻿import uuid
 from pathlib import Path
 
 from fastapi import HTTPException, UploadFile
@@ -20,33 +20,21 @@ class UploadService:
                 status_code=400,
                 detail={
                     "code": "invalid_file_type",
-                    "message": "不支持的文件类型，允许：.mp3 .wav .m4a .txt .srt",
+                    "message": "不支持的文件类型，允许：.txt .srt",
                 },
             )
 
         content = await file.read()
         size = len(content)
 
-        if ext in config.AUDIO_EXTENSIONS:
-            if size > config.ASR_MAX_BYTES:
-                raise HTTPException(
-                    status_code=413,
-                    detail={
-                        "code": "audio_too_large",
-                        "message": f"语音文件超过 {config.ASR_MAX_SIZE_MB}MB 限制",
-                    },
-                )
-            file_type = "audio"
-        else:
-            if size > config.UPLOAD_MAX_BYTES:
-                raise HTTPException(
-                    status_code=413,
-                    detail={
-                        "code": "file_too_large",
-                        "message": f"文档超过 {config.UPLOAD_MAX_SIZE_MB}MB 限制",
-                    },
-                )
-            file_type = "document"
+        if size > config.UPLOAD_MAX_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail={
+                    "code": "file_too_large",
+                    "message": f"文档超过 {config.UPLOAD_MAX_SIZE_MB}MB 限制",
+                },
+            )
 
         meeting_id = str(uuid.uuid4())
         dest = config.UPLOAD_DIR / f"{meeting_id}{ext}"
@@ -56,7 +44,7 @@ class UploadService:
             TaskStatus(
                 meeting_id=meeting_id,
                 file_path=str(dest),
-                file_type=file_type,
+                file_type="document",
                 scene=scene,
                 state=TaskState.PENDING,
             )

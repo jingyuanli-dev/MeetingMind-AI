@@ -1,4 +1,4 @@
-import logging
+﻿import logging
 import re
 from dataclasses import dataclass
 
@@ -15,15 +15,31 @@ class PreprocessedTranscript:
     chunks: list[str]
 
 
+def strip_srt_timecodes(raw: str) -> str:
+    lines = []
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line or re.match(r"^\d+$", line):
+            continue
+        if re.match(r"\d{2}:\d{2}:\d{2}", line) or "-->" in line:
+            continue
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def preprocess_transcript(
     transcript: str,
     on_progress: ProgressCallback | None = None,
+    *,
+    source_format: str | None = None,
 ) -> PreprocessedTranscript:
     if on_progress:
         on_progress("stage", {"name": "preprocessing", "progress": 5})
 
     text = transcript.replace("\ufeff", "")
     text = text.replace("\r\n", "\n").replace("\r", "\n")
+    if source_format == ".srt":
+        text = strip_srt_timecodes(text)
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
 
     speakers: list[str] = []

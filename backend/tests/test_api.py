@@ -1,11 +1,11 @@
-import os
+﻿import os
 from io import BytesIO
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-os.environ["ASR_PROVIDER"] = "mock"
+os.environ["LLM_PROVIDER"] = "mock"
 
 from app.main import app  # noqa: E402
 
@@ -54,3 +54,24 @@ def test_upload_and_ws_flow(client):
         assert any(e["event"] == "complete" for e in events), events
         complete = next(e for e in events if e["event"] == "complete")
         assert complete["payload"]["minutes"]["scene_id"] == "progress_sync"
+
+
+
+def test_upload_srt_and_ws_flow(client):
+    content = (ROOT / "data" / "mock_transcripts" / "project.srt").read_bytes()
+    upload_resp = client.post(
+        "/api/meetings/upload",
+        files={"file": ("project.srt", content, "application/x-subrip")},
+    )
+    assert upload_resp.status_code == 200
+    meeting_id = upload_resp.json()["meeting_id"]
+
+    with client.websocket_connect(f"/ws/meetings/{meeting_id}") as ws:
+        events = []
+        for _ in range(50):
+            msg = ws.receive_json()
+            events.append(msg)
+            if msg["event"] in ("complete", "error"):
+                break
+
+        assert any(e["event"] == "complete" for e in events), events

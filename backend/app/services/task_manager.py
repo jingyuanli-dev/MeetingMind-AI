@@ -1,6 +1,6 @@
 import asyncio
 
-from app.models.domain import MeetingMinutes
+from app.models.meeting_minutes import MeetingMinutes
 from app.models.task import ProgressCallback, TaskState, TaskStatus
 
 

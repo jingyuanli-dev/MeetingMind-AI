@@ -16,17 +16,17 @@ sequenceDiagram
     participant TaskMgr as TaskManager_memory
     participant Pipe as extract_minutes
 
-    User->>FE: 切换 Tab 并选择文件（语音/文档）
+    User->>FE: 选择转写文件（.txt / .srt）
     FE->>REST: POST /api/meetings/upload
     REST->>TaskMgr: create meeting_id
     REST-->>FE: meeting_id
     FE->>WS: connect /ws/meetings/{id}
     WS->>Svc: generate minutes
     Svc->>Pipe: extract_minutes(transcript, on_progress)
-    alt 语音上传
+    alt 转写上传
         WS-->>FE: event stage {name: asr, progress}
     else 文档上传
-        Note over Pipe: TranscriptParser 解析为纯文本，跳过 ASR
+        Note over Pipe: parse_transcript 读取原文，SRT 在预处理剥离时间轴
     end
     loop runtime
         Pipe->>TaskMgr: update progress
@@ -62,7 +62,7 @@ sequenceDiagram
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `file` | File | 是 | 语音（`.mp3` / `.wav` / `.m4a`）或文档（`.txt` / `.srt`） |
+| `file` | File | 是 | 转写文档（`.txt` / `.srt`） |
 | `scene` | string | 否 | 用户手动指定场景：`progress_sync` / `tech_review` / `general`；省略则自动识别 |
 
 **成功响应** `200`：
@@ -77,8 +77,7 @@ sequenceDiagram
 
 | HTTP | code | 场景 |
 | --- | --- | --- |
-| `400` | `invalid_file_type` | 扩展名不在白名单 |
-| `413` | `audio_too_large` | 语音文件超过 `ASR_MAX_SIZE_MB`（默认 25MB） |
+| `400` | `invalid_file_type` | 扩展名不在白名单（仅 `.txt` / `.srt`） |
 | `413` | `file_too_large` | 文档超过 `UPLOAD_MAX_SIZE_MB`（默认 100MB）；message 说明超限 |
 
 错误体示例：
@@ -86,14 +85,13 @@ sequenceDiagram
 ```json
 {
   "code": "invalid_file_type",
-  "message": "不支持的文件类型，允许：.mp3 .wav .m4a .txt .srt"
+  "message": "不支持的文件类型，允许：.txt .srt"
 }
 ```
 
 **路由行为**
 
-- **语音** → ASR 转写后进入 workflow
-- **文档** → `TranscriptParser` 解析为纯文本，跳过 ASR
+- **转写文档** → `parse_transcript` 原样读取 → Pipeline 预处理（SRT 在此剥离时间轴）
 
 ### 2.2 `GET /api/health`
 
@@ -122,7 +120,7 @@ WS /ws/meetings/{meeting_id}
 
 | event | 说明 |
 | --- | --- |
-| `stage` | 阶段进度（ASR / preprocessing / classifying / extracting / validating） |
+| `stage` | 阶段进度（preprocessing / classifying / extracting / validating） |
 | `classified_scene` | 场景分类完成 |
 | `partial_participants` | 参会人块 |
 | `partial_key_points` | 讨论要点块 |
@@ -131,7 +129,7 @@ WS /ws/meetings/{meeting_id}
 | `complete` | 完成，含完整纪要 |
 | `error` | 失败 |
 
-**事件顺序约束**：`stage`（asr，仅语音）→ `stage`（preprocessing）→ `stage`（classifying）→ `classified_scene` → `partial_*`（四块，顺序不限定但 MVP 串行推送）→ `complete` / `error`
+**事件顺序约束**：`stage`（preprocessing）→ `stage`（classifying）→ `classified_scene` → `partial_*`（四块，顺序不限定但 MVP 串行推送）→ `complete` / `error`
 
 每条 WS 消息格式：
 
@@ -143,18 +141,6 @@ WS /ws/meetings/{meeting_id}
 ```
 
 ### 3.3 完整 JSON 示例
-
-#### `stage` — ASR 转写（语音上传专用）
-
-```json
-{
-  "event": "stage",
-  "payload": {
-    "name": "asr",
-    "progress": 45
-  }
-}
-```
 
 #### `stage` — Pipeline 阶段
 
@@ -417,35 +403,29 @@ class MeetingMinutes(BaseModel):
 
 | code | 场景 | 推送通道 |
 | --- | --- | --- |
-| `audio_too_large` | 语音超 ASR 限制（REST 预检或 ASR 前二次校验） | REST `413` 或 WS `error` |
 | `file_too_large` | 文档超 `UPLOAD_MAX_SIZE_MB` 限制 | REST `413` |
 | `invalid_file_type` | 扩展名不在白名单 | REST `400` |
 | `meeting_not_found` | WS 订阅无效 `meeting_id` | WS 拒绝连接或 `error` |
 | `pipeline_failed` | 校验重试后仍失败 | WS `error` |
-| `asr_failed` | Whisper 调用失败 | WS `error` |
 
 ---
 
 ## 6. 环境变量
 
 ```
-OPENAI_API_KEY=
-LLM_MODEL=gpt-4o
-ASR_MODEL=whisper-1
-ASR_PROVIDER=openai
+OPENROUTER_API_KEY=
+OPENAI_BASE_URL=
+OPENAI_MODEL=
+LLM_PROVIDER=openai
 UPLOAD_MAX_SIZE_MB=100
-ASR_MAX_SIZE_MB=25
 INDUSTRY=software_dev
 ```
 
-### 6.1 上传大小分层
+### 6.1 上传大小
 
 | 类型 | 上限 | 校验时机 |
 | --- | --- | --- |
-| 通用上传（文档类） | `UPLOAD_MAX_SIZE_MB`（默认 100） | REST 上传时 |
-| 语音（`.mp3` / `.wav` / `.m4a`） | `ASR_MAX_SIZE_MB`（默认 25，对齐 OpenAI Whisper API 单文件限制） | REST 上传时预检；超过则拒绝并返回明确错误，不创建 `meeting_id`、不进入 ASR |
-
-文档类文件不受 25MB ASR 限制约束；语音文件即使小于 100MB，超过 25MB 亦在上传阶段拒绝。
+| 转写文档（`.txt` / `.srt`） | `UPLOAD_MAX_SIZE_MB`（默认 100） | REST 上传时 |
 
 ---
 
@@ -461,19 +441,17 @@ INDUSTRY=software_dev
 
 ### 8.1 转写文档解析
 
-`TranscriptParser.parse_transcript(path)` 统一输出纯文本：
+`parse_transcript(path)` 读取 UTF-8 原始文本；SRT 时间轴在 Pipeline 预处理阶段剥离：
 
 | 扩展名 | 规则 |
 | --- | --- |
 | `.txt` | UTF-8 读入，原样作为转写文本 |
-| `.srt` | 逐行解析：跳过序号行（纯数字）与时间轴行（`HH:MM:SS,mmm --> HH:MM:SS,mmm`），保留对白行；多段对白以换行拼接 |
+| `.srt` | UTF-8 读入保留完整 SRT；`preprocess_transcript(source_format=".srt")` 跳过序号行与时间轴行，保留对白（含说话人前缀） |
 
 示例：SRT 中 `1`、时间轴行丢弃；`大家好，开始站会。` 与 `今天过 sprint 进度。` 拼接为两段文本输入 preprocessor。
 
 - API Key 环境变量注入
-- 上传白名单：`.mp3 .wav .m4a .txt .srt`
-- **上传大小分层校验**（详见 §6.1）：
-  - 文档类：≤ `UPLOAD_MAX_SIZE_MB`（默认 100MB）
-  - 语音类：additionally ≤ `ASR_MAX_SIZE_MB`（默认 25MB）；超出时 REST 上传阶段拒绝（`413` + 明确 message），不创建 `meeting_id`；若漏检则在 ASR 前二次校验并通过 WS 推送 `error`（`code: "audio_too_large"`）
+- 上传白名单：`.txt .srt`
+- **上传大小校验**：≤ `UPLOAD_MAX_SIZE_MB`（默认 100MB）；超出时 REST 上传阶段拒绝（`413` + `file_too_large`）
 - WS 校验 `meeting_id` 归属，防止越权订阅
 - 上传目录定期清理

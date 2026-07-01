@@ -1,5 +1,5 @@
-from app.config import INDUSTRY
-from app.models.domain import MeetingMinutes
+﻿from app.config import INDUSTRY
+from app.models.meeting_minutes import MeetingMinutes
 from app.models.task import ProgressCallback
 from app.pipeline import extractors
 from app.pipeline.classify_scene import classify_scene
@@ -16,8 +16,11 @@ async def extract_minutes(
     industry: str = INDUSTRY,
     llm: LLMClient,
     on_progress: ProgressCallback | None = None,
+    source_format: str | None = None,
 ) -> MeetingMinutes:
-    preprocessed = preprocess_transcript(transcript, on_progress)
+    preprocessed = preprocess_transcript(
+        transcript, on_progress, source_format=source_format
+    )
 
     classification = await classify_scene(
         preprocessed.text,

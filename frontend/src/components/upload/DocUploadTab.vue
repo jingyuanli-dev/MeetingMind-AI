@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { ref } from 'vue'
 import type { UploadFile, UploadInstance } from 'element-plus'
 
@@ -18,7 +18,7 @@ function onSubmit() {
 
 <template>
   <div>
-    <p class="hint">支持 .txt / .srt 转写文档</p>
+    <p class="hint">支持 .txt / .srt 转写文档，需包含说话人（如 李明：发言内容）；.srt 可保留时间轴</p>
     <el-upload
       ref="uploadRef"
       drag
@@ -27,7 +27,7 @@ function onSubmit() {
       accept=".txt,.srt"
       @change="onChange"
     >
-      <div class="el-upload__text">拖拽或点击选择转写文档</div>
+      <div class="el-upload__text">拖拽或点击选择转写文件</div>
     </el-upload>
     <el-button type="primary" :disabled="!selected" @click="onSubmit" class="submit-btn">
       开始生成纪要
@@ -46,3 +46,4 @@ function onSubmit() {
   width: 100%;
 }
 </style>
+

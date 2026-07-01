@@ -27,7 +27,7 @@ AI 编码时**只参考本文件列出的路径**。有疑问时以 `prd.md` + `
 | `backend/app/` | FastAPI 入口、REST/WS 路由、应用服务层 |
 | `backend/app/pipeline/` | 会议纪要提取 workflow：`extract_minutes()` + 四阶段 + `extractors.py` |
 | `backend/app/profiles/` | `scene_configs.py` + `software_dev.py` |
-| `backend/app/services/` | `MinutesService`、`TaskManager`、ASR/LLM、TranscriptParser（无 DB/repository） |
+| `backend/app/services/` | `MinutesService`、`TaskManager`、LLM、TranscriptParser（无 DB/repository） |
 | `data/mock_transcripts/` | pytest 与验收用 mock 转写 |
 
 代码与文档冲突时，以**已实现代码**为准，并应同步更新 P0 文档。

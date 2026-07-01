@@ -1,6 +1,5 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { ref } from 'vue'
-import VoiceUploadTab from './VoiceUploadTab.vue'
 import DocUploadTab from './DocUploadTab.vue'
 import type { SceneOption } from '../../types/meeting'
 
@@ -8,7 +7,6 @@ const emit = defineEmits<{
   submit: [file: File, scene?: SceneOption]
 }>()
 
-const activeTab = ref('voice')
 const scene = ref<SceneOption>('')
 
 const sceneOptions = [
@@ -25,7 +23,7 @@ function onSubmit(file: File) {
 
 <template>
   <el-card shadow="never" class="upload-panel">
-    <template #header>上传会议材料</template>
+    <template #header>上传转写文档</template>
 
     <el-select v-model="scene" placeholder="场景选择" class="scene-select">
       <el-option
@@ -36,14 +34,7 @@ function onSubmit(file: File) {
       />
     </el-select>
 
-    <el-tabs v-model="activeTab" class="tabs">
-      <el-tab-pane label="语音上传" name="voice">
-        <VoiceUploadTab @submit="onSubmit" />
-      </el-tab-pane>
-      <el-tab-pane label="文档上传" name="doc">
-        <DocUploadTab @submit="onSubmit" />
-      </el-tab-pane>
-    </el-tabs>
+    <DocUploadTab @submit="onSubmit" />
   </el-card>
 </template>
 

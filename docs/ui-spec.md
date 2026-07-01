@@ -25,7 +25,7 @@ MVP 为**单页应用（SPA）**：`main.ts` → `App.vue` → `views/MeetingVie
 flowchart TB
     subgraph MeetingVue [MeetingView.vue]
         subgraph left [UploadPanel 左侧 ~40%]
-            VoiceTab[VoiceUploadTab]
+            VoiceTab[DocUploadTab]
             DocTab[DocUploadTab]
         end
         subgraph right [ResultPanel 右侧 ~60%]
@@ -56,45 +56,27 @@ flowchart TB
 | 组件 / Composable | 文件路径 | 职责 |
 | --- | --- | --- |
 | `MeetingView` | `views/MeetingView.vue` | 单页根布局，左右分栏容器 |
-| `UploadPanel` | `components/upload/UploadPanel.vue` | 左侧上传区：Tab 切换、场景选择、提交 |
-| `VoiceUploadTab` | `components/upload/VoiceUploadTab.vue` | 语音文件选择（`.mp3` / `.wav` / `.m4a`） |
-| `DocUploadTab` | `components/upload/DocUploadTab.vue` | 转写文档选择（`.txt` / `.srt`） |
+| `UploadPanel` | `components/upload/UploadPanel.vue` | 左侧上传区：场景选择、转写文件提交 |
+| `DocUploadTab` | `components/upload/DocUploadTab.vue` | 转写文件选择（`.txt` / `.srt`） |
 | `ResultPanel` | `components/result/ResultPanel.vue` | 右侧结果区：进度、纪要卡片、导出、错误态 |
-| `StageProgress` | `components/result/StageProgress.vue` | workflow 步骤进度展示（含 ASR 进度） |
-| `MinutesCards` | `components/result/MinutesCards.vue` | 四块纪要卡片，随 `partial_*` 增量填充 |
-| `ExportBtn` | `components/result/ExportBtn.vue` | 收到 `complete` 后导出 JSON |
 | `useMeetingStream` | `composables/useMeetingStream.ts` | 上传 → WS 连接 → 事件分发 → 断连处理 |
 | `meetingApi` | `services/meetingApi.ts` | REST：POST upload |
 
-### 3.1 `UploadPanel` / Tab 行为
-
-**语音 Tab**
+### 3.1 `UploadPanel` 行为
 
 | 元素 | 行为 |
 | --- | --- |
 | 文件选择 | 支持拖拽或点击选择 |
-| 类型提示 | 音频：`.mp3` / `.wav` / `.m4a` |
+| 类型提示 | 转写文档：`.txt` / `.srt`（需含说话人；`.srt` 可保留时间轴） |
 | 场景选择 | 下拉：`自动识别` / `progress_sync` / `tech_review` / `general` |
 | 提交 | POST 上传 → 返回 `meeting_id` → 右侧建立 WebSocket，**不离开当前页** |
 | 校验失败 | 左侧或全局 Toast 展示 REST 错误（非法类型、超大文件等） |
-
-**文档 Tab**
-
-| 元素 | 行为 |
-| --- | --- |
-| 文件选择 | 支持拖拽或点击选择 |
-| 类型提示 | 转写文档：`.txt`、`.srt` |
-| 场景选择 | 同语音 Tab |
-| 提交 | 同语音 Tab；跳过 ASR，直接进入预处理 |
-| 校验失败 | 同语音 Tab |
-
-两个 Tab 共用同一场景选择与提交逻辑，仅文件类型与白名单不同。
 
 ### 3.2 `ResultPanel` 行为
 
 | 区域 | 行为 |
 | --- | --- |
-| 顶部进度 | 提交后立即展示；stage：`preprocessing` → `classifying` → `extracting` → `validating`（语音上传时 ASR 阶段可展示进度） |
+| 顶部进度 | 提交后立即展示；stage：`preprocessing` → `classifying` → `extracting` → `validating` |
 | 场景信息 | 可选展示 `classified_scene` + `confidence` |
 | 中部四卡 | 参会人 / 讨论要点 / 待办 / 决策；随 `partial_*` 事件增量填充 |
 | 操作区 | 收到 `complete` 后显示「导出 JSON」按钮 |
@@ -240,7 +222,7 @@ element-plus
 
 | 模块 | 范围 |
 | --- | --- |
-| 前端 | Vue 单页 `MeetingView.vue`（左侧上传 Tab + 右侧流式结果区）、JSON 导出 |
+| 前端 | Vue 单页 `MeetingView.vue`（左侧转写上传 + 右侧流式结果区）、JSON 导出 |
 
 ---
 
@@ -253,8 +235,7 @@ frontend/
 │   ├── assets/
 │   ├── components/
 │   │   ├── upload/
-│   │   │   ├── UploadPanel.vue        # 左侧：Tab + 场景 + 提交
-│   │   │   ├── VoiceUploadTab.vue     # .mp3 / .wav / .m4a
+│   │   │   ├── UploadPanel.vue        # 左侧：场景 + 提交
 │   │   │   └── DocUploadTab.vue       # .txt / .srt
 │   │   └── result/
 │   │       ├── ResultPanel.vue        # 右侧：进度 + 卡片 + 导出 + 错误态
@@ -277,8 +258,8 @@ frontend/
 
 ## 9. 用户侧交互流程
 
-1. 用户在 `MeetingView.vue` 左侧 Tab 选择**语音**或**文档**，可选指定场景
+1. 用户在 `MeetingView.vue` 左侧上传转写文档（`.txt` / `.srt`），可选指定场景
 2. 点击提交 → REST 上传 → 右侧 `useMeetingStream` 连接 WebSocket；**不跳转页面**
-3. `MinutesCards` 随 `partial_*` 增量渲染；`complete` 后 `ExportBtn` 导出 JSON
+3. 结果区随 `partial_*` 增量渲染；`complete` 后可导出 JSON
 
 与 [`api-spec.md` §1 时序图](api-spec.md#1-端到端时序)、[`prd.md` §3–§4](prd.md) 一致。

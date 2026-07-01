@@ -1,7 +1,11 @@
 <script setup lang="ts">
+import { ElConfigProvider } from 'element-plus'
+import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import MeetingView from './views/MeetingView.vue'
 </script>
 
 <template>
-  <MeetingView />
+  <ElConfigProvider :locale="zhCn">
+    <MeetingView />
+  </ElConfigProvider>
 </template>

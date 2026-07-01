@@ -1,22 +1,55 @@
 <script setup lang="ts">
-import StageProgress from './StageProgress.vue'
-import MinutesCards from './MinutesCards.vue'
-import ExportBtn from './ExportBtn.vue'
+import { computed, ref } from 'vue'
+import SummaryStateBar, { type ExportFormat, type SummaryView } from './SummaryStateBar.vue'
+import SummaryCardView from './SummaryCardView.vue'
+import SummaryMarkdownView from './SummaryMarkdownView.vue'
+import SummaryRawView from './SummaryRawView.vue'
 import type { MeetingStreamState } from '../../types/meeting'
+import { useWorkingMinutes } from '../../composables/useWorkingMinutes'
+import { exportMinutesJson, exportMinutesMarkdown, printMinutesPdf } from '../../utils/exportMinutes'
 
-defineProps<{ state: MeetingStreamState }>()
+const props = defineProps<{ state: MeetingStreamState }>()
+
+const { workingMinutes, updateMinutes } = useWorkingMinutes(props.state)
+const activeView = ref<SummaryView>('card')
+
+const progress = computed(() => props.state.currentStage?.progress ?? null)
+const isExtracting = computed(() => props.state.currentStage?.name === 'extracting')
+
+function exportSummary(format: ExportFormat) {
+  if (!workingMinutes.value) return
+  switch (format) {
+    case 'pdf':
+      activeView.value = 'card'
+      requestAnimationFrame(() => printMinutesPdf())
+      break
+    case 'markdown':
+      exportMinutesMarkdown(workingMinutes.value, props.state.meetingId)
+      break
+    case 'json':
+      exportMinutesJson(workingMinutes.value, props.state.meetingId)
+      break
+  }
+}
 </script>
 
 <template>
   <el-card shadow="never" class="result-panel">
-    <template #header>生成结果</template>
+    <template #header>
+      <span class="panel-title">会议摘要</span>
+    </template>
 
     <div v-if="state.status === 'idle'" class="empty">
       上传文件后在此查看进度与纪要
     </div>
 
     <template v-else>
-      <StageProgress :stage="state.currentStage" :classified-scene="state.classifiedScene" />
+      <SummaryStateBar
+        :progress="progress"
+        :active-view="activeView"
+        @update:active-view="activeView = $event"
+        @export="exportSummary"
+      />
 
       <el-alert
         v-if="state.error"
@@ -35,13 +68,23 @@ defineProps<{ state: MeetingStreamState }>()
         class="alert"
       />
 
-      <MinutesCards :partials="state.partials" :is-extracting="state.currentStage?.name === 'extracting'" />
-
-      <ExportBtn
-        v-if="state.status === 'complete' && state.minutes"
-        :minutes="state.minutes"
-        :meeting-id="state.meetingId"
-      />
+      <div v-if="workingMinutes" class="view-content">
+        <SummaryCardView
+          v-show="activeView === 'card'"
+          :minutes="workingMinutes"
+          :is-extracting="isExtracting"
+          @update-minutes="updateMinutes"
+        />
+        <SummaryMarkdownView
+          v-show="activeView === 'markdown'"
+          :minutes="workingMinutes"
+        />
+        <SummaryRawView
+          v-show="activeView === 'raw'"
+          :minutes="workingMinutes"
+          @update-minutes="updateMinutes"
+        />
+      </div>
     </template>
   </el-card>
 </template>
@@ -49,13 +92,37 @@ defineProps<{ state: MeetingStreamState }>()
 <style scoped>
 .result-panel {
   height: 100%;
+  border: 1px solid var(--mm-border);
+  border-radius: 8px;
 }
+
+.result-panel :deep(.el-card__header) {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--mm-border);
+  background: #fff;
+}
+
+.result-panel :deep(.el-card__body) {
+  padding: 0 20px 20px;
+}
+
+.panel-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--mm-title);
+}
+
 .empty {
-  color: #999;
+  color: var(--mm-text-secondary);
   text-align: center;
   padding: 48px 0;
 }
+
 .alert {
   margin-bottom: 16px;
+}
+
+.view-content {
+  min-height: 300px;
 }
 </style>

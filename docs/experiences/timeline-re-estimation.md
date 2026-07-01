@@ -1,6 +1,8 @@
 ---
 name: 1-2天工期重估
 overview: 在 TranscriptParser 仅 txt/srt、去掉 MongoDB（无历史查看、无 vue-router）前提下，从零实现约 18–24 人时；2 天完成可演示 MVP 可行性提升至 ~85%。
+
+> **历史文档**：撰写时含 ASR/音频上传方案；**当前 MVP 已移除 ASR**，输入仅为 `.txt` / `.srt` 转写文档。下文 ASR 相关条目仅供追溯，不代表现行架构。
 todos:
   - id: skeleton-models
     content: 创建 backend 骨架：config、domain.py、TaskManager 内存态、MockLLM 可运行的 extract_minutes 空编排（无 MongoDB）
@@ -135,7 +137,7 @@ gantt
 | ~~`.json`~~ | ~~解析 Whisper verbose_json segments~~ | 砍掉 |
 | ~~`.vtt`~~ | ~~WEBVTT header + 时间轴~~ | 砍掉 |
 
-- 上传白名单：`.mp3 .wav .m4a .txt .srt`
+- 上传白名单：`.txt .srt`（现行；撰写时曾含 `.mp3 .wav .m4a`）
 - `DocUploadTab` 类型提示仅两种
 - **省工时：约 0.5–1h**（相对四格式方案）
 
@@ -193,7 +195,7 @@ gantt
 | `classify_scene.py` | 三场景路由验收 |
 | `merge_and_validate.py` | Schema + 子串 + 重试 |
 | `task_manager.py` | meeting_id 归属 + 运行时进度 |
-| `minutes_service.py` | ASR / pipeline / WS 协调 |
+| `minutes_service.py` | 解析 / pipeline / WS 协调 |
 | `useMeetingStream.ts` | WS 状态机 |
 | `complete` 含全量 minutes | 导出 JSON 唯一数据源 |
 
@@ -213,7 +215,8 @@ backend/app/
 │   ├── task_manager.py             # 可选：完成后内存缓存 minutes
 │   ├── upload_service.py
 │   ├── transcript_parser.py        # 仅 .txt / .srt
-│   ├── asr_service.py
+│   ├── transcript_parser.py
+│   └── llm_client.py
 │   └── llm_client.py
 ├── pipeline/
 │   ├── extract_minutes.py
@@ -283,7 +286,7 @@ ADR-001（Mongo vs PG）保留作历史决策，标注「MVP v2 暂不引入 DB�
 
 v2 已去掉 Mongo 与两格式，1 天仍可按优先级：
 
-1. ASR 实跑 → 仅 MockASR + 文档 `.txt` 路径演示 — 省 2h
+1. ASR 实跑 → 仅 MockLLM + 文档 `.txt` 路径演示 — 省 2h
 2. 4 路 LLM → 1 次调用返回全 JSON，WS 拆 4 个 partial — 省 2h
 3. pytest → 仅 `test_pipeline.py` — 省 0.5h
 

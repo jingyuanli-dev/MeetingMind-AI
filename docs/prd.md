@@ -35,7 +35,7 @@ MeetingMind-AI V2 将 V1「单次 LLM 调用 + 通用 Prompt → JSON」升级�
 
 - **行业领域**：仅软件开发（`software_dev`）
 - **会议场景类型**：`progress_sync`（项目进度例会）、`tech_review`（技术评审）、`general`（兜底）
-- **应用形态**：前后端分离单页 Web 应用；左侧上传（语音 / Whisper 转写文档）、右侧实时展示进度与纪要；WebSocket 流式推送
+- **应用形态**：前后端分离单页 Web 应用；左侧上传转写文档（.txt / .srt）、右侧实时展示进度与纪要；WebSocket 流式推送
 
 > 术语与代码标识符见 [`architecture.md` §1.4](architecture.md#14-术语与标识符)。
 
@@ -67,7 +67,7 @@ flowchart LR
 
 ### 3.1 主流程
 
-1. 用户在**单页左侧**切换上传 Tab：**语音上传**（`.mp3` / `.wav` / `.m4a`）或**文档上传**（`.txt` / `.srt`）
+1. 用户在**单页左侧**上传转写文档（`.txt` / `.srt`），可选指定场景
 2. 可选指定会议场景类型（`自动识别` / `progress_sync` / `tech_review` / `general`）；指定后跳过自动识别
 3. 点击提交后**不跳转页面**；右侧结果区清空旧内容，建立 WebSocket，实时展示会议纪要提取流程进度
 4. 四块纪要——**参会人、讨论要点、待办、决策**——随生成进度在右侧逐块出现
@@ -109,7 +109,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     subgraph left [左侧上传区]
-        TabVoice[语音上传 Tab]
+        TabVoice[转写上传 Tab]
         TabDoc[文档上传 Tab]
         Scene[场景选择]
         Submit[提交按钮]
@@ -128,7 +128,7 @@ flowchart LR
 
 | 区域 | 宽度建议 | 职责 |
 | --- | --- | --- |
-| 左侧上传区 | ~40% | Tab 切换、文件选择、场景选择、提交 |
+| 左侧上传区 | ~40% | 转写文件选择、场景选择、提交 |
 | 右侧结果区 | ~60% | 处理进度、流式纪要、导出与错误态 |
 
 - 首次进入：右侧展示空态提示（「上传文件后在此查看进度与纪要」）
@@ -136,33 +136,19 @@ flowchart LR
 
 ### 4.2 左侧上传区
 
-#### Tab：语音上传
-
 | 元素 | 行为 |
 | --- | --- |
 | 文件选择 | 支持拖拽或点击选择 |
-| 类型提示 | 音频：`.mp3` / `.wav` / `.m4a` |
+| 类型提示 | 转写文档：`.txt` / `.srt`（需含说话人；`.srt` 可保留时间轴） |
 | 场景选择 | 下拉：`自动识别` / `progress_sync` / `tech_review` / `general` |
 | 提交 | POST 上传 → 返回 `meeting_id` → 右侧建立 WebSocket，**不离开当前页** |
 | 校验失败 | 在左侧或全局 Toast 展示 REST 错误（非法类型、超大文件等） |
-
-#### Tab：文档上传
-
-| 元素 | 行为 |
-| --- | --- |
-| 文件选择 | 支持拖拽或点击选择 |
-| 类型提示 | 转写文档：`.txt`（纯文本）、`.srt`（字幕）；后端解析为统一纯文本后进入会议纪要提取流程 |
-| 场景选择 | 同语音 Tab |
-| 提交 | 同语音 Tab；跳过 ASR，直接进入预处理 |
-| 校验失败 | 同语音 Tab |
-
-> 两个 Tab 共用同一场景选择与提交逻辑，仅文件类型与白名单不同。
 
 ### 4.3 右侧结果区
 
 | 区域 | 行为 |
 | --- | --- |
-| 顶部进度 | 提交后立即展示；stage：`preprocessing` → `classifying` → `extracting` → `validating`（语音上传时 ASR 阶段可展示进度） |
+| 顶部进度 | 提交后立即展示；stage：`preprocessing` → `classifying` → `extracting` → `validating` |
 | 场景信息 | 可选展示 `classified_scene` + `confidence` |
 | 中部四卡 | 参会人 / 讨论要点 / 待办 / 决策；随 `partial_*` 事件增量填充（空态 → 骨架 → 内容） |
 | 操作区 | 收到 `complete` 后显示「导出 JSON」按钮 |
@@ -181,10 +167,9 @@ flowchart LR
 | `tech_review.txt` | 技术评审会专项样例 |
 | `general_mixed.txt` | 混合/边界会议，验证低置信度回退 `general` |
 
-### 5.1 上传与 ASR
+### 5.1 上传与转写解析
 
-- **Given** 用户上传转写文档（`.txt` / `.srt`） **When** 会议纪要提取流程启动 **Then** 跳过 ASR，解析为纯文本后进入预处理
-- **Given** 用户上传音频 **When** ASR 完成 **Then** 得到文本并进入会议纪要提取流程（测试环境可用 MockASR 测试替身）
+- **Given** 用户上传转写文档（`.txt` / `.srt`） **When** 会议纪要提取流程启动 **Then** 读取原文并在预处理阶段规范化（SRT 剥离时间轴）
 - **Given** 非法扩展名或超过大小限制 **When** 提交上传 **Then** REST 返回明确错误，不创建 meeting
 
 ### 5.2 场景与输出差异
@@ -209,7 +194,7 @@ flowchart LR
 ### 5.5 前端
 
 - **Given** 用户在左侧点击提交 **When** 上传成功 **Then** 不跳转页面，右侧 WebSocket 连接成功，阶段进度与四块卡片增量渲染
-- **Given** 用户切换语音 / 文档 Tab **When** 选择对应格式文件并提交 **Then** 右侧均正确展示进度与纪要
+- **Given** 用户上传转写文档 **When** 选择文件并提交 **Then** 右侧正确展示进度与纪要
 - **Given** 收到 `complete` **When** 点击导出 **Then** 下载有效 JSON 文件
 
 ---
@@ -220,7 +205,7 @@ flowchart LR
 | --- | --- |
 | 不支持的文件类型 | 左侧上传区 / REST 拒绝，提示允许的类型 |
 | 文件超过大小限制 | 拒绝上传，不创建 meeting |
-| ASR 失败（网络 / API 错误） | WebSocket `error`；右侧结果区展示失败原因 |
+| Pipeline 失败 | WebSocket `error`；右侧结果区展示失败原因 |
 | 场景识别低置信 | 自动回退 `general`；右侧 UI 可展示识别结果 |
 | 用户指定未知场景 ID | 后端兜底 `general` |
 | LLM 输出 Schema 校验失败 | 重试 1 次；仍失败 → `error` |
@@ -243,7 +228,7 @@ flowchart LR
 | 会议场景类型 | `progress_sync` / `tech_review` / `general` |
 | 行业领域 | 仅 `software_dev` |
 | 通信 | REST 上传 + WebSocket 流式（无服务端持久化） |
-| ASR / LLM | 生产：OpenAI Whisper + OpenAI LLM；测试：MockASR / MockLLM |
+| LLM | 生产：OpenAI 兼容 API；测试：MockLLM |
 | 测试 | 3 份 mock 转写 + pytest 基础用例 |
 
 ### 7.2 接口预留（Stub，不实现细节）
@@ -266,13 +251,13 @@ flowchart LR
 
 - Golden set 自动化评估、长文本 Map-Reduce、json_repair
 - **MongoDB / 历史纪要查询**（`GET /api/meetings/{id}`、刷新后恢复）
-- **Whisper verbose_json（`.json`）/ WebVTT（`.vtt`）** 文档解析
+- **Whisper verbose_json（`.json`）/ WebVTT（`.vtt`）** 文档解析（MVP 仅 `.txt` / `.srt`）
 - 按 `IndustryProvider` 模板接入医疗、法律等行业
 - 按 `SceneProvider` 模板接入 `brainstorm`、`cross_team` 等场景
 - 正式度维度（`FormalityAdapter`）、NLI 深度事实校验
 - Jira / 飞书集成、RAG 历史纪要检索、多模态 OCR
 - 若需复杂 SQL 报表，评估 PostgreSQL 或 PG 同步
-- faster-whisper 本地 ASR
+- 音频上传与 ASR 转写
 
 决策背景见 [`plan/plan-final.md` Task 05](plan/plan-final.md#task-05后续优化超出-mvp)。
 
@@ -290,7 +275,7 @@ flowchart LR
 | PostgreSQL / 关系型报表 | MVP 无 DB；复杂报表时再评估 MongoDB 或 PG |
 | MongoDB / 纪要持久化 / 历史查看 | MVP 纯内存 + 前端本地 state；见 §8 后续优化 |
 | Whisper `.json` / `.vtt` 文档格式 | MVP 仅 `.txt` / `.srt`；见 §8 后续优化 |
-| 说话人分离（Diarization） | Whisper MVP 无 diarization；见 plan-final ASR 限制 |
+| 说话人分离（Diarization） | MVP 依赖转写文本内嵌说话人前缀；见 §8 后续优化 |
 | 实时会议录音 | 仅支持文件上传，非流式采集 |
 | `brainstorm` / `cross_team` 场景识别与专用 Prompt | 预留 `SceneProvider` 接口，二期接入 |
 | 医疗 / 法律等行业词表 | 预留 `IndustryProvider` 接口，二期接入 |
@@ -298,5 +283,5 @@ flowchart LR
 | RAG 历史纪要检索 | 需向量库与索引基础设施 |
 | 多模态 OCR（白板拍照） | 超出文本/音频输入范围 |
 | Golden set 自动化评估流水线 | 质量工程，MVP 后引入 |
-| faster-whisper 本地 ASR | 生产默认 OpenAI Whisper API |
+| 音频 ASR | 已移除；输入仅为转写文档 |
 | 正式度适配（董事会 vs 白板讨论） | 预留 `FormalityAdapter`，MVP 不区分 |

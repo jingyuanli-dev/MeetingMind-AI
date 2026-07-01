@@ -206,7 +206,7 @@ python demo.py --all   # 跑全部 mock 样例
 1. **RAG / 历史纪要**：关联过往会议，避免重复待办
 2. **Human-in-the-loop**：低置信度字段人工确认 UI
 3. **流式处理 + Map-Reduce**：超长会议分块提取再合并去重
-4. **Speaker diarization 集成**：对接 ASR 说话人分离
+4. **Speaker diarization 集成**：对接外部说话人分离服务（输入仍为转写文本）
 5. **评估体系**：Golden set + 字段级 F1（participant recall、action item precision）
 6. **成本优化**：小模型做分类/预处理，大模型仅用于复杂决策抽取
 7. **多模态**：接入 PPT/白板 OCR 作为补充上下文

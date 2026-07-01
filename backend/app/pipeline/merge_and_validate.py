@@ -1,4 +1,4 @@
-from app.models.domain import Decision, KeyPoint, MeetingMinutes, Participant, TodoList
+from app.models.meeting_minutes import Decision, KeyPoint, MeetingMinutes, Participant, TodoList
 from app.models.task import ProgressCallback
 from app.pipeline import extractors
 from app.pipeline.preprocess_transcript import PreprocessedTranscript
