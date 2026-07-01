@@ -2,6 +2,27 @@
 
 AI 驱动的会议纪要生成 MVP：上传语音或转写文档，通过 WebSocket 流式返回结构化纪要。
 
+## Docker 部署（推荐）
+
+```bash
+copy .env.example .env   # 可选；默认 ASR_PROVIDER=mock 无需 API Key
+docker-compose up --build
+```
+
+浏览器打开 http://localhost:5173（前端经 Nginx 反代 `/api`、`/ws` 至后端）。
+
+| 服务 | 端口 | 说明 |
+| --- | --- | --- |
+| frontend | 5173 | Vue 静态资源 + API/WS 反代 |
+| app | 8000 | FastAPI 后端（可直接调试 API） |
+
+数据与日志目录挂载至项目根目录：
+
+- `./data` → 容器 `/data`（mock 转写、上传文件）
+- `./log` → 容器 `/log`
+
+生产环境在 `.env` 中设置 `ASR_PROVIDER=openai` 并填入 `OPENAI_API_KEY`。
+
 ## 快速开始
 
 ### 后端

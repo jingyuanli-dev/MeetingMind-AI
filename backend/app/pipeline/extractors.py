@@ -1,9 +1,4 @@
-from app.models.domain import (
-    ActionItem,
-    Decision,
-    DiscussionPoint,
-    Participant,
-)
+from app.models.domain import Decision, KeyPoint, Participant, TodoList
 from app.models.task import ProgressCallback
 from app.pipeline.preprocess_transcript import PreprocessedTranscript
 from app.profiles.scene_configs import SceneConfig
@@ -11,7 +6,7 @@ from app.profiles.software_dev import get_prompt_addon
 from app.services.llm_client import LLMClient
 
 JSON_INSTRUCTION = (
-    "返回 JSON，各实体必须含 original_content 引用原文子串。"
+    "返回 JSON；KeyPoint、TodoList、Decision 须含 original_content 引用原文子串。"
 )
 
 
@@ -25,7 +20,7 @@ async def extract_participants(
 ) -> list[Participant]:
     if on_progress:
         on_progress("stage", {"name": "extracting", "progress": progress})
-    system = f"{scene_config.prompt_template}\n{get_prompt_addon(industry)}\n提取参会人 participants[]。{JSON_INSTRUCTION}"
+    system = f"{scene_config.prompt_template}\n{get_prompt_addon(industry)}\n提取参会人 participants[]。"
     user = preprocessed.chunks[0]
     data = await llm.chat_json(system, user)
     items = [Participant.model_validate(p) for p in data.get("participants", [])]
@@ -41,34 +36,34 @@ async def extract_key_points(
     llm: LLMClient,
     on_progress: ProgressCallback | None,
     progress: int,
-) -> list[DiscussionPoint]:
+) -> list[KeyPoint]:
     if on_progress:
         on_progress("stage", {"name": "extracting", "progress": progress})
     system = f"{scene_config.prompt_template}\n{get_prompt_addon(industry)}\n提取讨论要点 key_points[]。{JSON_INSTRUCTION}"
     user = preprocessed.chunks[0]
     data = await llm.chat_json(system, user)
-    items = [DiscussionPoint.model_validate(k) for k in data.get("key_points", [])]
+    items = [KeyPoint.model_validate(k) for k in data.get("key_points", [])]
     if on_progress:
         on_progress("partial_key_points", {"key_points": [k.model_dump() for k in items]})
     return items
 
 
-async def extract_action_items(
+async def extract_todo_list(
     preprocessed: PreprocessedTranscript,
     scene_config: SceneConfig,
     industry: str,
     llm: LLMClient,
     on_progress: ProgressCallback | None,
     progress: int,
-) -> list[ActionItem]:
+) -> list[TodoList]:
     if on_progress:
         on_progress("stage", {"name": "extracting", "progress": progress})
-    system = f"{scene_config.prompt_template}\n{get_prompt_addon(industry)}\n提取待办 action_items[]。{JSON_INSTRUCTION}"
+    system = f"{scene_config.prompt_template}\n{get_prompt_addon(industry)}\n提取待办 todo_list[]。{JSON_INSTRUCTION}"
     user = preprocessed.chunks[0]
     data = await llm.chat_json(system, user)
-    items = [ActionItem.model_validate(a) for a in data.get("action_items", [])]
+    items = [TodoList.model_validate(t) for t in data.get("todo_list", [])]
     if on_progress:
-        on_progress("partial_action_items", {"action_items": [a.model_dump() for a in items]})
+        on_progress("partial_todo_list", {"todo_list": [t.model_dump() for t in items]})
     return items
 
 

@@ -1,0 +1,45 @@
+---
+description: deploy by docker
+globs:
+alwaysApply: true
+---
+
+## 镜像版本
+python:3.12-slim 
+node:20-alpine
+
+## 生成规则
+1. Dockerfile 先安装依赖项，然后再复制源代码
+2. /data 和 /log 默认挂在到当前目录的/data 和/log
+3. docker-compose.yml service-app 下需包含以下配置
+```
+environment:
+  LANG: C.UTF-8
+  LC_ALL: C.UTF-8
+  PYTHONIOENCODING: utf-8
+```
+4. 涉及打包的说明皆使用'docker-compose' 命令而非 'docker compose'
+
+## dockerignore 
+```
+.git
+.github
+node_modules  
+dist/*         
+.env
+.env.*
+!.env.example
+__pycache__
+*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+*.egg-info
+.venv
+venv
+_tmpdeps/
+data/
+docs/
+*.md
+!README.md
+```

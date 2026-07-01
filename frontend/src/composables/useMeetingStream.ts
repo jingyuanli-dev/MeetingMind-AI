@@ -10,7 +10,7 @@ const initialState = (): MeetingStreamState => ({
   partials: {
     participants: [],
     key_points: [],
-    action_items: [],
+    todo_list: [],
     decisions: [],
   },
   minutes: null,
@@ -24,7 +24,7 @@ export function useMeetingStream() {
   function resetPartials() {
     state.partials.participants = []
     state.partials.key_points = []
-    state.partials.action_items = []
+    state.partials.todo_list = []
     state.partials.decisions = []
     state.minutes = null
     state.error = null
@@ -55,8 +55,8 @@ export function useMeetingStream() {
       case 'partial_key_points':
         state.partials.key_points = (payload.key_points as typeof state.partials.key_points) ?? []
         break
-      case 'partial_action_items':
-        state.partials.action_items = (payload.action_items as typeof state.partials.action_items) ?? []
+      case 'partial_todo_list':
+        state.partials.todo_list = (payload.todo_list as typeof state.partials.todo_list) ?? []
         break
       case 'partial_decisions':
         state.partials.decisions = (payload.decisions as typeof state.partials.decisions) ?? []

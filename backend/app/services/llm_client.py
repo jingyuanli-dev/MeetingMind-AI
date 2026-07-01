@@ -43,18 +43,11 @@ class MockLLM:
             return _mock_participants(text)
         if "decisions[]" in sys_lower:
             return _mock_decisions(text)
-        if "action_items[]" in sys_lower:
-            return _mock_action_items(text)
+        if "todo_list[]" in sys_lower:
+            return _mock_todo_list(text)
         if "key_points[]" in sys_lower:
             return _mock_key_points(text)
         return _mock_general_bundle(text)
-
-
-def _first_line(text: str, prefix: str) -> str:
-    for line in text.splitlines():
-        if line.strip().startswith(prefix):
-            return line.strip()
-    return prefix
 
 
 def _mock_classify(text: str) -> dict:
@@ -80,8 +73,8 @@ def _mock_participants(text: str) -> dict:
             {
                 "name": name,
                 "role": None,
+                "department": None,
                 "confidence": 0.9,
-                "original_content": _first_line(text, name),
             }
             for name in seen[:5]
         ]
@@ -111,7 +104,7 @@ def _mock_key_points(text: str) -> dict:
     }
 
 
-def _mock_action_items(text: str) -> dict:
+def _mock_todo_list(text: str) -> dict:
     line = ""
     for candidate in text.splitlines():
         candidate = candidate.strip()
@@ -124,11 +117,11 @@ def _mock_action_items(text: str) -> dict:
     if m:
         owner = m.group(1).strip()
     return {
-        "action_items": [
+        "todo_list": [
             {
-                "description": "完成登录接口并联调" if "联调" in text else "跟进会议待办",
+                "task": "完成登录接口并联调" if "联调" in text else "跟进会议待办",
                 "owner": owner,
-                "due_date": "本周五" if "周五" in text else None,
+                "deadline": "本周五" if "周五" in text else None,
                 "status": "tentative",
                 "original_content": oc,
             }
@@ -147,7 +140,7 @@ def _mock_decisions(text: str) -> dict:
                 return {
                     "decisions": [
                         {
-                            "decision": line.split("：", 1)[-1][:120],
+                            "decision_content": line.split("：", 1)[-1][:120],
                             "status": status,
                             "proposer": line.split("：", 1)[0] if "：" in line else None,
                             "original_content": line,
@@ -160,7 +153,7 @@ def _mock_decisions(text: str) -> dict:
     return {
         "decisions": [
             {
-                "decision": line.split("：", 1)[-1][:120] or "会议结论",
+                "decision_content": line.split("：", 1)[-1][:120] or "会议结论",
                 "status": "proposed",
                 "proposer": line.split("：", 1)[0] if "：" in line else None,
                 "original_content": line,
@@ -173,7 +166,7 @@ def _mock_general_bundle(text: str) -> dict:
     return {
         "participants": _mock_participants(text)["participants"],
         "key_points": _mock_key_points(text)["key_points"],
-        "action_items": _mock_action_items(text)["action_items"],
+        "todo_list": _mock_todo_list(text)["todo_list"],
         "decisions": _mock_decisions(text)["decisions"],
     }
 

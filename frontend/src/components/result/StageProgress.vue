@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const props = defineProps<{
+defineProps<{
   stage: { name: string; progress: number } | null
   classifiedScene: { scene_id: string; confidence?: number } | null
 }>()

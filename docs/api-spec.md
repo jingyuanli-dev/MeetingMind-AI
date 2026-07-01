@@ -37,7 +37,7 @@ sequenceDiagram
     WS-->>FE: event classified_scene
     WS-->>FE: event partial_participants
     WS-->>FE: event partial_key_points
-    WS-->>FE: event partial_action_items
+    WS-->>FE: event partial_todo_list
     WS-->>FE: event partial_decisions
     Pipe->>TaskMgr: mark complete
     WS-->>FE: event complete with full minutes
@@ -126,7 +126,7 @@ WS /ws/meetings/{meeting_id}
 | `classified_scene` | 场景分类完成 |
 | `partial_participants` | 参会人块 |
 | `partial_key_points` | 讨论要点块 |
-| `partial_action_items` | 待办块 |
+| `partial_todo_list` | 待办块 |
 | `partial_decisions` | 决策块 |
 | `complete` | 完成，含完整纪要 |
 | `error` | 失败 |
@@ -224,8 +224,8 @@ WS /ws/meetings/{meeting_id}
       {
         "name": "张三",
         "role": "产品经理",
-        "confidence": 0.95,
-        "original_content": "张三（产品经理）：本周 sprint 目标已对齐"
+        "department": "产品部",
+        "confidence": 0.95
       }
     ]
   }
@@ -250,17 +250,17 @@ WS /ws/meetings/{meeting_id}
 }
 ```
 
-#### `partial_action_items`
+#### `partial_todo_list`
 
 ```json
 {
-  "event": "partial_action_items",
+  "event": "partial_todo_list",
   "payload": {
-    "action_items": [
+    "todo_list": [
       {
-        "description": "完成登录接口并联调",
+        "task": "完成登录接口并联调",
         "owner": "王五",
-        "due_date": "本周五",
+        "deadline": "本周五",
         "status": "tentative",
         "original_content": "王五负责周五前把登录接口联调完"
       }
@@ -277,7 +277,7 @@ WS /ws/meetings/{meeting_id}
   "payload": {
     "decisions": [
       {
-        "decision": "采用 JWT 无状态鉴权方案",
+        "decision_content": "采用 JWT 无状态鉴权方案",
         "status": "confirmed",
         "proposer": "架构师",
         "original_content": "架构师：就定 JWT 无状态方案，不再讨论 Session"
@@ -295,14 +295,17 @@ WS /ws/meetings/{meeting_id}
   "payload": {
     "meeting_id": "550e8400-e29b-41d4-a716-446655440000",
     "minutes": {
+      "type": "项目进度例会",
+      "started": null,
+      "time": null,
       "title": "项目进度站会",
       "scene_id": "progress_sync",
       "industry": "software_dev",
       "participants": [],
       "key_points": [],
-      "action_items": [],
+      "todo_list": [],
       "decisions": [],
-      "metadata": {}
+      "extra_info": {}
     }
   }
 }
@@ -333,8 +336,17 @@ WS /ws/meetings/{meeting_id}
 | 层级 | 字段名 | 说明 |
 | --- | --- | --- |
 | REST 上传表单 | `scene` | 可选；用户手动指定场景 |
-| JSON 输出 / `complete` | `scene_id` | 最终场景类型标识，与 `SceneConfig.scene_id` 一致 |
+| JSON 输出 / `complete` | `scene_id` | 场景路由 ID，与 `SceneConfig.scene_id` 一致 |
+| JSON 输出 / `complete` | `type` | 场景中文展示名（如 `通用会议`），由 `scene_id` 映射 |
 | WS 分类事件 | `scene_id` + `confidence` | 见 §3.3 `classified_scene` |
+
+`scene_id` 与 `type` 映射：
+
+| scene_id | type（中文） |
+| --- | --- |
+| `progress_sync` | 项目进度例会 |
+| `tech_review` | 技术评审会 |
+| `general` | 通用会议 |
 
 ### 4.2 Pydantic 模型
 
@@ -342,37 +354,40 @@ WS /ws/meetings/{meeting_id}
 class Participant(BaseModel):
     name: str
     role: str | None = None
+    department: str | None = None
     confidence: float = 1.0
-    original_content: str | None = None
 
-class DiscussionPoint(BaseModel):
+class KeyPoint(BaseModel):
     topic: str | None = None
     point: str
     speaker: str | None = None
     original_content: str | None = None
 
-class ActionItem(BaseModel):
-    description: str
+class TodoList(BaseModel):
+    task: str
     owner: str | None = None
-    due_date: str | None = None
-    status: Literal["confirmed", "tentative"] = "tentative"
+    deadline: str | None = None
+    status: Literal["confirmed", "tentative"] | None = None
     original_content: str | None = None
 
 class Decision(BaseModel):
-    decision: str
-    status: Literal["proposed", "confirmed"] = "proposed"  # tech_review：区分提议 vs 已定
+    decision_content: str
     proposer: str | None = None
+    status: Literal["proposed", "confirmed"] = "proposed"  # tech_review：区分提议 vs 已定
     original_content: str | None = None
 
 class MeetingMinutes(BaseModel):
+    type: str | None = None            # 中文展示名，如「通用会议」
+    started: str | None = None         # 格式：yyyymmdd H:M
+    time: str | None = None            # 时长，如「1h30m」
     title: str | None = None
-    scene_id: str  # 场景类型标识；非 meeting_type
+    scene_id: str
     industry: str = "software_dev"
     participants: list[Participant]
-    key_points: list[DiscussionPoint]
-    action_items: list[ActionItem]
+    key_points: list[KeyPoint]
+    todo_list: list[TodoList]
     decisions: list[Decision]
-    metadata: dict = {}
+    extra_info: dict = {}
 ```
 
 ### 4.3 场景校验要点
@@ -381,15 +396,20 @@ class MeetingMinutes(BaseModel):
 
 | 场景 ID | 校验 |
 | --- | --- |
-| `progress_sync` | 强调 `action_items`、阻塞点 |
+| `progress_sync` | 强调 `todo_list`、阻塞点 |
 | `tech_review` | `decisions` 非空；`Decision.status` 区分 `proposed` / `confirmed` |
 | `general` | 各字段平衡输出 |
 
 ### 4.4 字段约定
 
-- **`scene_id`**：会议场景类型；与上传 API 可选参数 `scene` 同义；`complete` 与导出 JSON 统一用 `scene_id`
+- **`scene_id`**：会议场景路由 ID；与上传 API 可选参数 `scene` 同义；`complete` 与导出 JSON 统一用 `scene_id`
+- **`type`**：场景中文展示名；由 `scene_id` 映射，供前端按会议类型展示
+- **`started`**：会议开始时间，格式 `yyyymmdd H:M`；无法从转写推断时可为 `null`
+- **`time`**：会议时长，如 `1h30m`；无法推断时可为 `null`
+- **`extra_info`**：扩展信息字典，替代原 `metadata`
+- **`Participant`**：不含 `original_content`；`department`、`confidence` 为可选
 - **`Decision.status`**：`tech_review` 场景下 Validator 要求区分提议（`proposed`）与已定（`confirmed`）；其他场景默认可均为 `proposed`
-- **`original_content`**：各实体指向原文片段；MVP 校验为子串包含
+- **`original_content`**：`KeyPoint`、`TodoList`、`Decision` 指向原文片段；MVP 校验为子串包含
 
 ---
 

@@ -323,7 +323,7 @@ MeetingMind-AI/
 
 | 路径 | 用途 |
 | --- | --- |
-| `data/mock_transcripts/progress_sync.txt` | 项目进度例会；验收 action_items、阻塞点 |
+| `data/mock_transcripts/progress_sync.txt` | 项目进度例会；验收 todo_list、阻塞点 |
 | `data/mock_transcripts/tech_review.txt` | 技术评审会；验收 decisions 非空 |
 | `data/mock_transcripts/general_mixed.txt` | 边界样例；验收低置信回退 `general` |
 | `backend/tests/test_api.py` | REST + WS 集成 |

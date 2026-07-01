@@ -14,7 +14,7 @@ async def test_progress_sync():
     text = (MOCK_DIR / "progress_sync.txt").read_text(encoding="utf-8")
     minutes = await extract_minutes(text, llm=MockLLM())
     assert minutes.scene_id == "progress_sync"
-    assert len(minutes.action_items) >= 1
+    assert len(minutes.todo_list) >= 1
 
 
 @pytest.mark.asyncio
@@ -32,5 +32,5 @@ async def test_general_fallback():
     assert minutes.scene_id == "general"
     assert minutes.participants
     assert minutes.key_points
-    assert minutes.action_items
+    assert minutes.todo_list
     assert minutes.decisions

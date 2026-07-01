@@ -88,7 +88,7 @@ flowchart LR
 
 | 场景 ID | 名称 | MVP | 输出侧重 |
 | --- | --- | --- | --- |
-| `progress_sync` | 项目进度例会 | 实现 | 强调 action_items、阻塞点 |
+| `progress_sync` | 项目进度例会 | 实现 | 强调 todo_list、阻塞点 |
 | `tech_review` | 技术评审会 | 实现 | decisions 必填；区分提议 vs 已定 |
 | `general` | 通用兜底 | 实现 | 各字段平衡输出 |
 | `brainstorm` / `cross_team` | 头脑风暴 / 跨部门协调 | 预留 | 不实现识别与路由 |
@@ -189,7 +189,7 @@ flowchart LR
 
 ### 5.2 场景与输出差异
 
-- **Given** `progress_sync.txt` **When** 生成完成 **Then** `action_items` 非空，输出强调阻塞点
+- **Given** `progress_sync.txt` **When** 生成完成 **Then** `todo_list` 非空，输出强调阻塞点
 - **Given** `tech_review.txt` **When** 生成完成 **Then** `decisions` 非空
 - **Given** `general_mixed.txt` **When** 自动识别低置信 **Then** 回退 `general`，仍产出完整四块结构
 
@@ -197,7 +197,7 @@ flowchart LR
 
 对照 [§1.1 产品基准](#11-产品基准验收锚点) 验收四块输出质量。
 
-- **Given** 任意成功生成的纪要 **When** 检查字段 **Then** 包含 `participants`、`key_points`、`action_items`、`decisions`
+- **Given** 任意成功生成的纪要 **When** 检查字段 **Then** 包含 `participants`、`key_points`、`todo_list`、`decisions`
 - **Given** 结构化实体 **When** 检查 `original_content` **Then** 各实体含 `original_content` 字段；MVP 校验为 `original_content` 是原文子串
 - **Given** Schema 校验失败 **When** 重试 1 次仍失败 **Then** WebSocket 推送 `error` 事件
 

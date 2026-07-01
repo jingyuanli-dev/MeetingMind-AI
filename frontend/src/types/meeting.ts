@@ -1,41 +1,44 @@
 export interface Participant {
   name: string
   role?: string | null
+  department?: string | null
   confidence?: number
-  original_content?: string | null
 }
 
-export interface DiscussionPoint {
+export interface KeyPoint {
   topic?: string | null
   point: string
   speaker?: string | null
   original_content?: string | null
 }
 
-export interface ActionItem {
-  description: string
+export interface TodoList {
+  task: string
   owner?: string | null
-  due_date?: string | null
-  status?: 'confirmed' | 'tentative'
+  deadline?: string | null
+  status?: 'confirmed' | 'tentative' | null
   original_content?: string | null
 }
 
 export interface Decision {
-  decision: string
+  decision_content: string
   status?: 'proposed' | 'confirmed'
   proposer?: string | null
   original_content?: string | null
 }
 
 export interface MeetingMinutes {
+  type?: string | null
+  started?: string | null
+  time?: string | null
   title?: string | null
   scene_id: string
   industry?: string
   participants: Participant[]
-  key_points: DiscussionPoint[]
-  action_items: ActionItem[]
+  key_points: KeyPoint[]
+  todo_list: TodoList[]
   decisions: Decision[]
-  metadata?: Record<string, unknown>
+  extra_info?: Record<string, unknown>
 }
 
 export type SceneOption = '' | 'progress_sync' | 'tech_review' | 'general'
@@ -47,8 +50,8 @@ export interface MeetingStreamState {
   classifiedScene: { scene_id: string; confidence?: number } | null
   partials: {
     participants: Participant[]
-    key_points: DiscussionPoint[]
-    action_items: ActionItem[]
+    key_points: KeyPoint[]
+    todo_list: TodoList[]
     decisions: Decision[]
   }
   minutes: MeetingMinutes | null

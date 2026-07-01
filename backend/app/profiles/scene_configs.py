@@ -3,7 +3,7 @@ from pydantic import BaseModel
 
 class OutputProfile(BaseModel):
     require_decisions: bool = False
-    min_action_items: int = 0
+    min_todo_items: int = 0
     emphasize_blockers: bool = False
     decision_status_distinction: bool = False
 
@@ -20,7 +20,7 @@ SCENE_CONFIGS: dict[str, SceneConfig] = {
         prompt_template="聚焦项目进度、阻塞项、待办与站会结论。",
         output_profile=OutputProfile(
             emphasize_blockers=True,
-            min_action_items=1,
+            min_todo_items=1,
         ),
     ),
     "tech_review": SceneConfig(

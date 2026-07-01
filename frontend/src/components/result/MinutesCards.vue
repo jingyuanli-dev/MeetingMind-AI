@@ -33,13 +33,13 @@ defineProps<{
 
     <el-card shadow="hover" class="card">
       <template #header>待办事项</template>
-      <el-skeleton v-if="isExtracting && !partials.action_items.length" :rows="2" animated />
-      <p v-else-if="!partials.action_items.length" class="placeholder">等待提取...</p>
+      <el-skeleton v-if="isExtracting && !partials.todo_list.length" :rows="2" animated />
+      <p v-else-if="!partials.todo_list.length" class="placeholder">等待提取...</p>
       <ul v-else>
-        <li v-for="(a, i) in partials.action_items" :key="i">
-          {{ a.description }}
+        <li v-for="(a, i) in partials.todo_list" :key="i">
+          {{ a.task }}
           <span v-if="a.owner"> · {{ a.owner }}</span>
-          <span v-if="a.due_date"> · {{ a.due_date }}</span>
+          <span v-if="a.deadline"> · {{ a.deadline }}</span>
         </li>
       </ul>
     </el-card>
@@ -50,7 +50,7 @@ defineProps<{
       <p v-else-if="!partials.decisions.length" class="placeholder">等待提取...</p>
       <ul v-else>
         <li v-for="(d, i) in partials.decisions" :key="i">
-          {{ d.decision }}
+          {{ d.decision_content }}
           <el-tag size="small" class="tag">{{ d.status }}</el-tag>
         </li>
       </ul>

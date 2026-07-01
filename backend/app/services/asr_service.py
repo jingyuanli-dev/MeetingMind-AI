@@ -4,11 +4,15 @@ from typing import Protocol
 
 from openai import AsyncOpenAI
 
-from app.config import ASR_MAX_BYTES, ASR_MODEL, ASR_PROVIDER, OPENAI_API_KEY
+from app.config import (
+    ASR_MAX_BYTES,
+    ASR_MODEL,
+    ASR_PROVIDER,
+    MOCK_TRANSCRIPTS_DIR,
+    OPENAI_API_KEY,
+)
 
 logger = logging.getLogger(__name__)
-ROOT = Path(__file__).resolve().parents[3]
-MOCK_DIR = ROOT / "data" / "mock_transcripts"
 
 
 class ASRService(Protocol):
@@ -49,7 +53,7 @@ def _load_companion_text(audio_path: Path) -> str:
     if companion.exists():
         return companion.read_text(encoding="utf-8-sig").strip()
     for name in ("progress_sync.txt", "tech_review.txt", "general_mixed.txt"):
-        fixture = MOCK_DIR / name
+        fixture = MOCK_TRANSCRIPTS_DIR / name
         if fixture.exists():
             return fixture.read_text(encoding="utf-8-sig").strip()
     return (

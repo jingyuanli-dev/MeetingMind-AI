@@ -1,0 +1,33 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+      PYTHONIOENCODING: utf-8
+      DATA_DIR: /data
+      UPLOAD_DIR: /data/uploads
+      LOG_DIR: /log
+      ASR_PROVIDER: ${ASR_PROVIDER:-mock}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o}
+      ASR_MODEL: ${ASR_MODEL:-whisper-1}
+      UPLOAD_MAX_SIZE_MB: ${UPLOAD_MAX_SIZE_MB:-100}
+      ASR_MAX_SIZE_MB: ${ASR_MAX_SIZE_MB:-25}
+      INDUSTRY: ${INDUSTRY:-software_dev}
+    volumes:
+      - ./data:/data
+      - ./log:/log
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "5173:80"
+    depends_on:
+      - app

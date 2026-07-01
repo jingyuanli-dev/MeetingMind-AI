@@ -33,7 +33,7 @@ async def extract_minutes(
     key_points = await extractors.extract_key_points(
         preprocessed, scene_config, industry, llm, on_progress, 55
     )
-    action_items = await extractors.extract_action_items(
+    todo_list = await extractors.extract_todo_list(
         preprocessed, scene_config, industry, llm, on_progress, 70
     )
     decisions = await extractors.extract_decisions(
@@ -45,7 +45,7 @@ async def extract_minutes(
         industry=industry,
         participants=participants,
         key_points=key_points,
-        action_items=action_items,
+        todo_list=todo_list,
         decisions=decisions,
         transcript=preprocessed.text,
         preprocessed=preprocessed,

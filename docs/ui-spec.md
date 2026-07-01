@@ -123,8 +123,8 @@ interface MeetingStreamState {
   classifiedScene: { scene_id: string; confidence?: number } | null
   partials: {
     participants: Participant[]
-    key_points: DiscussionPoint[]
-    action_items: ActionItem[]
+    key_points: KeyPoint[]
+    todo_list: TodoList[]
     decisions: Decision[]
   }
   minutes: MeetingMinutes | null  // complete 事件填充
@@ -164,7 +164,7 @@ Composable 订阅 WS 消息后按 `event` 字段分发（事件名与 payload �
 | `classified_scene` | `classifiedScene = payload` |
 | `partial_participants` | `partials.participants = payload.participants` |
 | `partial_key_points` | `partials.key_points = payload.key_points` |
-| `partial_action_items` | `partials.action_items = payload.action_items` |
+| `partial_todo_list` | `partials.todo_list = payload.todo_list` |
 | `partial_decisions` | `partials.decisions = payload.decisions` |
 | `complete` | `minutes = payload.minutes`；`status = 'complete'` |
 | `error` | `error = payload`；`status = 'error'` |

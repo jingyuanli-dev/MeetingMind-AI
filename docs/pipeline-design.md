@@ -60,7 +60,7 @@ ProgressCallback = Callable[[str, dict], None]
 | `"classified_scene"` | `classified_scene` |
 | `"partial_participants"` | `partial_participants` |
 | `"partial_key_points"` | `partial_key_points` |
-| `"partial_action_items"` | `partial_action_items` |
+| `"partial_todo_list"` | `partial_todo_list` |
 | `"partial_decisions"` | `partial_decisions` |
 
 `MinutesService` 将 `on_progress` 桥接至 WebSocket 推送；Pipeline 本身不感知传输层。
@@ -118,7 +118,7 @@ ASR 阶段（`name: "asr"`）由 `MinutesService` 在 Pipeline 外推送，progr
 | --- | --- | --- | --- |
 | `extract_participants` | `participants[]` | `partial_participants` | +~15 |
 | `extract_key_points` | `key_points[]` | `partial_key_points` | +~15 |
-| `extract_action_items` | `action_items[]` | `partial_action_items` | +~15 |
+| `extract_todo_list` | `todo_list[]` | `partial_todo_list` | +~15 |
 | `extract_decisions` | `decisions[]` | `partial_decisions` | +~15 |
 
 ### 5.1 Prompt 模板结构
@@ -143,14 +143,14 @@ user prompt：
 
 ```python
 result = await llm.chat_json(system_prompt, user_prompt)
-# → dict，经 Pydantic 局部模型校验（Participant / DiscussionPoint / ActionItem / Decision）
+# → dict，经 Pydantic 局部模型校验（Participant / KeyPoint / TodoList / Decision）
 ```
 
 ### 5.3 场景权重提示（`OutputProfile`）
 
 | 场景 | 提取侧重 |
 | --- | --- |
-| `progress_sync` | 强调 `action_items`、阻塞点 |
+| `progress_sync` | 强调 `todo_list`、阻塞点 |
 | `tech_review` | 强调 `decisions`；区分 `proposed` / `confirmed` |
 | `general` | 四块平衡输出 |
 
@@ -175,7 +175,7 @@ on_progress("partial_<block>", {<block>_array})
 | Schema 校验 | Pydantic v2 `MeetingMinutes.model_validate` |
 | 场景校验矩阵 | 见 §7.2 `OutputProfile` 可执行规则 |
 | `original_content` | `NLIValidator` stub：子串包含检查（case-insensitive） |
-| owner 对齐 | `action_items.owner` 与 `participants.name` 模糊匹配（可选 warning，不阻断） |
+| owner 对齐 | `todo_list.owner` 与 `participants.name` 模糊匹配（可选 warning，不阻断） |
 | 重试 | 校验失败 → 将错误信息注入 Prompt 重调**失败字段对应 extractor** 1 次 |
 | 回调 | `stage(validating)` → 返回最终 `MeetingMinutes` |
 
@@ -195,7 +195,7 @@ on_progress("partial_<block>", {<block>_array})
 ```python
 class OutputProfile(BaseModel):
     require_decisions: bool = False
-    min_action_items: int = 0
+    min_todo_items: int = 0
     emphasize_blockers: bool = False
     decision_status_distinction: bool = False
 
@@ -209,7 +209,7 @@ class SceneConfig(BaseModel):
 
 | 场景 ID | `OutputProfile` 要点 | Prompt 侧重 |
 | --- | --- | --- |
-| `progress_sync` | `emphasize_blockers=True`，`min_action_items≥1` | 阻塞项、待办、站会进度 |
+| `progress_sync` | `emphasize_blockers=True`，`min_todo_items≥1` | 阻塞项、待办、站会进度 |
 | `tech_review` | `require_decisions=True`，`decision_status_distinction=True` | 方案对比、决策结论、提议 vs 已定 |
 | `general` | 各字段默认，平衡型校验 | 通用纪要，四块均衡 |
 
@@ -235,7 +235,7 @@ pytest 环境下 `ASR_PROVIDER=mock`；MockLLM 按输入关键词返回固定 JS
 
 | 转写关键词 / 文件 | 分类结果 | 固定返回特征 |
 | --- | --- | --- |
-| `progress_sync.txt` 或含「站会/阻塞/sprint」 | `progress_sync` | `action_items` 非空，含阻塞描述 |
+| `progress_sync.txt` 或含「站会/阻塞/sprint」 | `progress_sync` | `todo_list` 非空，含阻塞描述 |
 | `tech_review.txt` 或含「评审/架构/方案」 | `tech_review` | `decisions` 非空，含 `status` |
 | `general_mixed.txt` 或其他 | `general`（低置信回退） | 四块均有条目，平衡输出 |
 
@@ -252,7 +252,7 @@ class MockLLM:
 
 | 测试文件 | 输入 | 断言 |
 | --- | --- | --- |
-| `test_pipeline.py::test_progress_sync` | `data/mock_transcripts/progress_sync.txt` | `scene_id=="progress_sync"`，`len(action_items)>=1` |
+| `test_pipeline.py::test_progress_sync` | `data/mock_transcripts/progress_sync.txt` | `scene_id=="progress_sync"`，`len(todo_list)>=1` |
 | `test_pipeline.py::test_tech_review` | `data/mock_transcripts/tech_review.txt` | `scene_id=="tech_review"`，`len(decisions)>=1` |
 | `test_pipeline.py::test_general_fallback` | `data/mock_transcripts/general_mixed.txt` | `scene_id=="general"`，四块非空 |
 
