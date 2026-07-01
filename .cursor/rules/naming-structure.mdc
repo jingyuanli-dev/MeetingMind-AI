@@ -1,0 +1,55 @@
+---
+description: "AI 命名生成规则：语义唯一 + 动宾结构 + 简洁可读 + 场景适配"
+alwaysApply: true
+---
+# 命名生成规则（命名时遵循，而非事后检查）
+
+**核心理念**：取名是一个“翻译”过程——将“功能描述”翻译为“结构化名称”。AI 在生成任何标识符前，必须先对照此规则进行推导。
+
+---
+
+## 原则一：语义唯一原则（一个函数只做一件事）
+
+- **规则**：函数名必须精准描述「单一功能」，禁止模糊、宽泛词汇。
+- **禁止的前缀/动词**：`handle`、`operate`、`do`、`deal`、`process`、`manage`、`execute`（这些词没有业务语义，看见即视为违规）。
+- **强制推导**：取名时问自己——“这个函数对**哪个具体对象**做了**哪个具体动作**？”如果回答不出，说明函数需要拆分或重命名。
+
+| 错误示例（禁止） | 正确示例（推荐） | 推导逻辑 |
+|---|---|---|
+| `handleData()` | `validateEmail()` | 动作：validate，对象：Email |
+| `processItem()` | `parseJSON()` | 动作：parse，对象：JSON |
+| `doWork()` | `syncCache()` | 动作：sync，对象：Cache |
+| `operate()` | `toggleTheme()` | 动作：toggle，对象：Theme |
+
+---
+
+## 原则二：函数和变量使用动宾结构原则（动词+名词，或前缀+名词）
+
+- **函数 / 方法**：必须采用 **「动词 + 名词」** 结构。
+- **布尔变量 / 返回值**：必须采用 **「前缀 + 名词」** 结构，前缀从 `is`、`has`、`should`、`can`、`does` 中选取。
+
+### 正反例
+
+```typescript
+// ✅ 正确：动词 + 名词
+getUserById()
+validatePayment()
+
+// ❌ 错误：纯名词（缺动词）
+userById()          // 应为 getUserById
+
+// ❌ 错误：动宾倒置
+userGet()           // 应为 getUser
+
+---
+
+## 原则三：简洁可读原则
+- 单词数限制：函数名不超过 4 个单词（如 getUserOrderHistory 可接受，getUserOrderHistoryAndValidateTotalAmount 禁止）。
+
+- 禁止冗余：不重复包/模块/类名中的信息。
+
+- 在 UserService 类内：方法叫 getById() 而非 getUserById()（上下文已包含 User）。
+
+- 在 utils/string.ts 中：函数叫 capitalize() 而非 capitalizeString()。
+
+- 缩写规则：仅允许通用缩写（如 id、url、api、http、json、html、css），禁止自定义生僻缩写。

@@ -1,0 +1,16 @@
+【MeetingMind 纪要服务技术方案评审 · 2026-06-28 · 14:00】
+
+主持人：张架构（架构师）
+参会：刘产品（产品经理）、孙后端（后端负责人）、钱前端（前端负责人）、吴测试（测试）
+
+张架构：今天评审 MeetingMind 后端纪要生成链路的架构方案与技术选型，重点是对比同步 REST 与 WebSocket 流式两种交付方式。
+
+孙后端：方案 A 是上传后同步等待 JSON 返回，实现简单但用户等待时间长。方案 B 是 REST 只负责上传，WebSocket 推送预处理、分类、提取各阶段进度和 partial 结果，体验更好，与 PRD 流式要求一致。我建议采用方案 B，后端用 FastAPI + asyncio 编排 pipeline。
+
+钱前端：前端倾向方案 B，Element Plus 单页即可消费 stage 和 partial 事件。需要确认 Vite 开发环境是否代理 /api 和 /ws 到 8000 端口。
+
+刘产品：从演示效果看必须流式，方案 B 确认。另外场景分类要支持 progress_sync、tech_review 和 general 三种，手动指定时跳过自动识别。
+
+吴测试：评审结论需要区分「提议中」和「已确认」的决策项，便于 tech_review 场景验收。Mock 测试环境用 ASR_PROVIDER=mock，不调用真实 Whisper。
+
+张架构：决议如下——（1）**已确认**：采用 WebSocket 流式方案 B，REST 仅创建 meeting_id；（2）**已确认**：LLM 默认 gpt-4o，ASR 默认 whisper-1，pytest 环境走 Mock；（3）**提议中**：二期引入 MongoDB 持久化任务状态，MVP 保持内存 TaskManager。孙后端本周完成 pipeline 骨架，钱前端同步对接 useMeetingStream。

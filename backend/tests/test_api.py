@@ -1,0 +1,56 @@
+import os
+from io import BytesIO
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+os.environ["ASR_PROVIDER"] = "mock"
+
+from app.main import app  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+MOCK_TXT = ROOT / "data" / "mock_transcripts" / "progress_sync.txt"
+
+
+@pytest.fixture
+def client():
+    return TestClient(app)
+
+
+def test_health(client):
+    resp = client.get("/api/health")
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ok"}
+
+
+def test_invalid_file_type(client):
+    resp = client.post(
+        "/api/meetings/upload",
+        files={"file": ("bad.pdf", BytesIO(b"x"), "application/pdf")},
+    )
+    assert resp.status_code == 400
+    body = resp.json()
+    assert body["detail"]["code"] == "invalid_file_type"
+
+
+def test_upload_and_ws_flow(client):
+    content = MOCK_TXT.read_bytes()
+    upload_resp = client.post(
+        "/api/meetings/upload",
+        files={"file": ("progress_sync.txt", content, "text/plain")},
+    )
+    assert upload_resp.status_code == 200
+    meeting_id = upload_resp.json()["meeting_id"]
+
+    with client.websocket_connect(f"/ws/meetings/{meeting_id}") as ws:
+        events = []
+        for _ in range(50):
+            msg = ws.receive_json()
+            events.append(msg)
+            if msg["event"] in ("complete", "error"):
+                break
+
+        assert any(e["event"] == "complete" for e in events), events
+        complete = next(e for e in events if e["event"] == "complete")
+        assert complete["payload"]["minutes"]["scene_id"] == "progress_sync"
