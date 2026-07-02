@@ -39,7 +39,7 @@ flowchart TB
     subgraph domain [领域层 app/pipeline]
         Pre[Preprocessor]
         Cls[SceneClassifier]
-        Ext[StructuredExtractors x4]
+        Ext[extract_meeting_minutes]
         Merge[Merger]
         Val[Validator]
     end
@@ -73,7 +73,7 @@ flowchart TB
 | REST API | 见 [api-spec.md §2](api-spec.md#2-rest-api) |
 | WebSocket | 见 [api-spec.md §3](api-spec.md#3-websocket) |
 | `MinutesService` | 应用层：协调解析与 Pipeline、`extract_minutes()`、`TaskManager`、WS 推送 |
-| `app/pipeline/` | 会议纪要提取 workflow 领域层；详见 [pipeline-design.md](pipeline-design.md) |
+| `app/pipeline/` | 会议纪要提取 workflow 领域层；代码位于 `app/agent/`；详见 [pipeline-design.md](pipeline-design.md) |
 | `TaskManager` | 内存：运行时 `TaskStatus`、进度、可选完成态缓存；进程重启后丢失 |
 | LLM | 接口 + Mock；生产接 OpenAI 兼容 API |
 
@@ -92,7 +92,8 @@ flowchart LR
 | 术语 / 标识符 | 说明 |
 | --- | --- |
 | 会议纪要提取 workflow | 后端从转写文本生成结构化纪要的处理链路；OpenAI API + multi-agent 编排（文档术语，不写进类名） |
-| `extract_minutes()` | 领域编排入口，位于 `app/pipeline/extract_minutes.py`；详见 [pipeline-design.md](pipeline-design.md) |
+| `extract_minutes()` | 领域编排入口，位于 `app/agent/__init__.py`；串联 classify → extract → merge_and_validate |
+| `extract_meeting_minutes()` | 统一 JSON 提取，位于 `app/agent/extractors.py`；短文本单次 LLM，长文本 Map-Reduce（map 逐块 → 合并去重 → final extract） |
 | `MinutesService` | 应用服务，位于 `app/services/minutes_service.py`；协调 pipeline 与 WS 推送 |
 | `TaskManager` | 内存任务状态表，位于 `app/services/task_manager.py`；管运行时进度与可选完成态缓存，不持久化至 DB |
 | `progress_sync` | 会议场景类型：项目进度例会 |
@@ -102,7 +103,7 @@ flowchart LR
 | `SceneProvider` | 场景 Prompt 配置模块；见 `app/profiles/scene_configs.py` |
 | `IndustryProvider` | 行业词表扩展模块；见 `app/profiles/software_dev.py` |
 | `MeetingMinutes` | 结构化纪要 JSON schema；字段定义见 [api-spec.md §4](api-spec.md#4-数据-schema) |
-| `partial_*` | WebSocket 增量字段推送事件；见 [api-spec.md §3](api-spec.md#3-websocket) |
+| `partial_*` | WebSocket 增量字段推送事件；extract 阶段为单 JSON 解析后的伪 partial（契约不变）；见 [api-spec.md §3](api-spec.md#3-websocket) |
 | `classified_scene` | WebSocket 场景分类结果事件；见 [api-spec.md §3](api-spec.md#3-websocket) |
 | `original_content` | 数据可追溯字段；结构化实体指向原文片段 |
 | MockLLM / MockLLM | 测试替身（test double）；pytest 环境替代 OpenAI 调用 |
@@ -168,7 +169,7 @@ REST 上传仅创建任务并落盘文件；**Pipeline 在 WebSocket 首次连�
 | WS 客户端 | 见 [ui-spec.md §6](ui-spec.md#6-技术栈与依赖) |
 | 后端 | FastAPI + Uvicorn |
 | 通信 | 见 [api-spec.md](api-spec.md) |
-| 纪要提取 workflow | OpenAI API + multi-agent 编排（`backend/app/pipeline/`）；详见 [pipeline-design.md](pipeline-design.md) |
+| 纪要提取 workflow | OpenAI API + 顺序 workflow 编排（`backend/app/agent/`）；详见 [pipeline-design.md](pipeline-design.md) |
 | 校验 | Pydantic v2 |
 | LLM | openai SDK；测试 `LLM_PROVIDER=mock` 启用 MockLLM |
 | 测试 | pytest + httpx + pytest-asyncio |
@@ -185,7 +186,7 @@ REST 上传仅创建任务并落盘文件；**Pipeline 在 WebSocket 首次连�
 | --- | --- |
 | 前端 | 见 [ui-spec.md §7](ui-spec.md#7-mvp-范围p0) |
 | 后端 | REST 上传、WS 流式推送、会议纪要提取 workflow 主链路 |
-| 纪要提取 workflow | 预处理 → 场景分类路由 → 结构化提取 → 合并与 schema 校验；详见 [pipeline-design.md](pipeline-design.md) |
+| 纪要提取 workflow | 预处理 → 场景分类 → **`extract_meeting_minutes` 统一 JSON 提取**（典型 2 次 LLM：classify + extract；长文本 Map-Reduce）→ 分层校验（结构 + 规则语义 + 可选 LLM 语义）与字段级重试；详见 [pipeline-design.md](pipeline-design.md) |
 | 会议场景类型 | MVP：`progress_sync` / `tech_review` / `general`（见 plan-final Task 01） |
 | 行业领域 | **仅实现 `software_dev`（软件开发）** |
 | 测试 | 3 份 mock 转写 + pytest 基础用例 |
@@ -217,7 +218,7 @@ REST 上传仅创建任务并落盘文件；**Pipeline 在 WebSocket 首次连�
 | 时间 | 任务 |
 | --- | --- |
 | **Day 1 上午** | 项目骨架（§6 目录）、`models/domain.py` + `pipeline/preprocess_transcript.py` + `classify_scene.py` |
-| **Day 1 下午** | `pipeline/extractors/` + `extract_minutes()` + `merge_and_validate.py` |
+| **Day 1 下午** | `agent/extractors.py`（`extract_meeting_minutes`）+ `extract_minutes()` + `merge_and_validate.py` |
 | **Day 1 晚上** | FastAPI REST 上传 + WebSocket + `MinutesService` / `TaskManager` |
 | **Day 2 上午** | Vue `MeetingView.vue`（UploadPanel + ResultPanel + `useMeetingStream`） |
 | **Day 2 下午** | `data/mock_transcripts/`、pytest、README |
@@ -245,15 +246,28 @@ REST/WS 路径、环境变量与上传限制见 [api-spec.md §2、§6](api-spec
 
 ## 6. 项目目录结构
 
-> Task 04 Web 应用实现规格。**以本节为准**；[plan-final.md §4.2](plan/plan-final.md#42-项目结构) 中旧版双页结构与 `meetingmind/` 包名已废弃。
+> Task 04 Web 应用实现规格。**以本节为准**；[plan-final.md §4.2](plan/plan-final.md#42-项目结构) 中旧版双页结构与 `meetingmind/` 包名已废弃。纪要提取 workflow 代码位于 `backend/app/agent/`（文档中仍称 Pipeline / workflow；旧路径 `app/pipeline/`、`app/profiles/` 已分别更名为 `app/agent/`、`app/agent_presets/`）。
 
 ### 6.1 目录树
 
 ```
 MeetingMind-AI/
 ├── frontend/                              # 见 ui-spec.md §8
+│   ├── Dockerfile
+│   ├── nginx.conf
+│   ├── src/
+│   │   ├── components/
+│   │   │   ├── upload/                    # UploadPanel, DocUploadTab
+│   │   │   └── result/                    # ResultPanel, Summary* 视图组件
+│   │   ├── composables/                   # useMeetingStream, useWorkingMinutes
+│   │   ├── services/meetingApi.ts
+│   │   ├── utils/                         # exportMinutes, minutesToMarkdown, ...
+│   │   ├── types/meeting.ts
+│   │   └── views/MeetingView.vue
+│   └── vite.config.ts
 │
 ├── backend/
+│   ├── Dockerfile
 │   ├── app/
 │   │   ├── main.py                        # FastAPI 入口
 │   │   ├── config.py                      # 环境变量、上传限制、模型名
@@ -262,35 +276,44 @@ MeetingMind-AI/
 │   │   │       ├── meetings.py            # POST upload、GET health
 │   │   │       └── ws_meetings.py         # WS /ws/meetings/{meeting_id}
 │   │   ├── models/
-│   │   │   ├── domain.py                  # Participant, MeetingMinutes, ...
+│   │   │   ├── meeting_minutes.py         # Participant, MeetingMinutes, ...
 │   │   │   ├── request.py                 # Upload 表单、scene 可选参数
 │   │   │   └── task.py                    # TaskStatus, ProgressMessage
 │   │   ├── services/
 │   │   │   ├── upload_service.py          # 上传校验 + 文件存储
-│   │   │   ├── task_manager.py            # 内存运行时状态
-│   │   │   ├── minutes_service.py         # 协调 pipeline + WS（含 stream 推送）
+│   │   │   ├── task_manager.py            # 内存运行时状态（单例 task_manager）
+│   │   │   ├── minutes_service.py         # 协调 agent workflow + WS 推送
 │   │   │   ├── transcript_parser.py       # .txt / .srt 原样读取
-│   │   │   └── llm_client.py              # mock + openai
-│   │   ├── pipeline/                      # 见 pipeline-design.md
-│   │   │   ├── extract_minutes.py         # extract_minutes() 编排入口
+│   │   │   └── llm_client.py              # MockLLM + OpenAI 兼容客户端
+│   │   ├── agent/                         # 纪要提取 workflow；见 pipeline-design.md
+│   │   │   ├── __init__.py                # extract_minutes() 编排入口
 │   │   │   ├── preprocess_transcript.py
 │   │   │   ├── classify_scene.py
-│   │   │   ├── extractors.py              # 四块提取（可串行）
+│   │   │   ├── extractors.py              # extract_meeting_minutes 统一 JSON 提取
 │   │   │   └── merge_and_validate.py
-│   │   └── profiles/
+│   │   └── agent_presets/
 │   │       ├── scene_configs.py           # SceneConfig dict + get_scene_config()
 │   │       └── software_dev.py            # 行业术语/角色词表
 │   ├── tests/
+│   │   ├── conftest.py                    # pytest 公共 fixture
 │   │   ├── test_api.py                    # REST + WS 集成
-│   │   └── test_pipeline.py               # extract_minutes() 端到端（MockLLM）
+│   │   ├── test_pipeline.py               # extract_minutes() 端到端（MockLLM）
+│   │   ├── test_preprocess_srt.py         # SRT 解析与 preprocess 分块
+│   │   └── test_match_rules.py            # 场景关键词规则匹配
+│   ├── pytest.ini
 │   ├── uploads/                           # gitignore
 │   └── requirements.txt
 │
-├── data/mock_transcripts/                 # PRD §5 验收数据集
-│   ├── progress_sync.txt
-│   ├── tech_review.txt
-│   └── general_mixed.txt
-├── docker-compose.yml                     # 可选：FE + BE（无 MongoDB）
+├── data/
+│   └── mock_transcripts/                  # PRD §5 验收数据集
+│       ├── progress_sync.txt
+│       ├── tech_review.txt
+│       ├── general_mixed.txt
+│       └── project.srt                    # SRT 预处理与分块用例
+│
+├── docs/                                  # 产品/架构/API/Pipeline 文档与 ADR
+├── .env.example
+├── docker-compose.yml                     # FE + BE（无 MongoDB）
 └── README.md
 ```
 
@@ -306,15 +329,15 @@ MeetingMind-AI/
 | `TranscriptParser` | `app/services/transcript_parser.py` |
 | `MinutesSvc` | `app/services/minutes_service.py` |
 | 运行时任务状态 | `app/services/task_manager.py` |
-| `extract_minutes()` | `app/pipeline/extract_minutes.py` |
-| Preprocessor | `app/pipeline/preprocess_transcript.py` |
-| SceneClassifier | `app/pipeline/classify_scene.py` |
-| StructuredExtractors | `app/pipeline/extractors.py` |
-| Merger + Validator | `app/pipeline/merge_and_validate.py` |
-| `SceneProvider` | `app/profiles/scene_configs.py` |
-| `IndustryProvider` | `app/profiles/software_dev.py` |
+| `extract_minutes()` | `app/agent/__init__.py` |
+| Preprocessor | `app/agent/preprocess_transcript.py` |
+| SceneClassifier | `app/agent/classify_scene.py` |
+| `extract_meeting_minutes()` | `app/agent/extractors.py` |
+| Merger + Validator | `app/agent/merge_and_validate.py` + `app/agent/validators/`（分层校验；失败时 `extract_fields` 字段级重试，最多 `MAX_VALIDATION_RETRIES` 轮） |
+| `SceneProvider` | `app/agent_presets/scene_configs.py` |
+| `IndustryProvider` | `app/agent_presets/software_dev.py` |
 | LLM | `app/services/llm_client.py` |
-| TranscriptParser | `app/services/transcript_parser.py` |
+| 领域模型 | `app/models/meeting_minutes.py` |
 
 ### 6.3 Mock 数据与测试
 
@@ -323,10 +346,13 @@ MeetingMind-AI/
 | `data/mock_transcripts/progress_sync.txt` | 项目进度例会；验收 todo_list、阻塞点 |
 | `data/mock_transcripts/tech_review.txt` | 技术评审会；验收 decisions 非空 |
 | `data/mock_transcripts/general_mixed.txt` | 边界样例；验收低置信回退 `general` |
+| `data/mock_transcripts/project.srt` | SRT 时间轴剥离、utterance 分块 |
 | `backend/tests/test_api.py` | REST + WS 集成 |
 | `backend/tests/test_pipeline.py` | `extract_minutes()` 端到端（MockLLM） |
+| `backend/tests/test_preprocess_srt.py` | `preprocess_transcript` / SRT 解析 |
+| `backend/tests/test_match_rules.py` | `classify_scene` 关键词规则优先级 |
 
-`MockLLM` / `MockLLM` 仅在 pytest 环境启用（`LLM_PROVIDER=mock`）。MockLLM 契约见 [pipeline-design.md §8](pipeline-design.md#8-测试契约--mockllm)。
+`MockLLM` 仅在 pytest 环境启用（`LLM_PROVIDER=mock`）。MockLLM 契约见 [pipeline-design.md §8](pipeline-design.md#8-测试契约--mockllm)。
 
 ---
 

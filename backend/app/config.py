@@ -22,6 +22,10 @@ LLM_MODEL = OPENAI_MODEL
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "openai")
 UPLOAD_MAX_SIZE_MB = int(os.getenv("UPLOAD_MAX_SIZE_MB", "100"))
 INDUSTRY = os.getenv("INDUSTRY", "software_dev")
+MAX_VALIDATION_RETRIES = int(os.getenv("MAX_VALIDATION_RETRIES", "2"))
+ENABLE_LLM_SEMANTIC_VALIDATION = (
+    os.getenv("ENABLE_LLM_SEMANTIC_VALIDATION", "false").lower() == "true"
+)
 
 DOC_EXTENSIONS = {".txt", ".srt"}
 ALLOWED_EXTENSIONS = DOC_EXTENSIONS

@@ -441,14 +441,16 @@ INDUSTRY=software_dev
 
 ### 8.1 转写文档解析
 
-`parse_transcript(path)` 读取 UTF-8 原始文本；SRT 时间轴在 Pipeline 预处理阶段剥离：
+`parse_transcript(path)` 读取 UTF-8 原始文本；结构化清洗在 Pipeline 预处理阶段完成：
 
 | 扩展名 | 规则 |
 | --- | --- |
-| `.txt` | UTF-8 读入，原样作为转写文本 |
-| `.srt` | UTF-8 读入保留完整 SRT；`preprocess_transcript(source_format=".srt")` 跳过序号行与时间轴行，保留对白（含说话人前缀） |
+| `.txt` | UTF-8 读入；`preprocess_transcript(source_format=".txt")` 按行解析、同说话人合并、去噪 |
+| `.srt` | UTF-8 读入完整 SRT；`preprocess_transcript(source_format=".srt")` 解析 cue、合并同说话人碎片、去噪 |
 
-示例：SRT 中 `1`、时间轴行丢弃；`大家好，开始站会。` 与 `今天过 sprint 进度。` 拼接为两段文本输入 preprocessor。
+预处理主输出为 `utterances: [{speaker, text}]`；派生 `text`（`Speaker：text` 行文本）供分类与 extractor 使用。
+
+示例：SRT 中主持人连续两条 cue「整体先说下…」「首先让产品…」合并为一条 utterance；「嗯，那个，就是说，进度没问题」去噪为「进度没问题」。
 
 - API Key 环境变量注入
 - 上传白名单：`.txt .srt`

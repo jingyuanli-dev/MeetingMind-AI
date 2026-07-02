@@ -1,11 +1,11 @@
 ﻿from app.config import INDUSTRY
 from app.models.meeting_minutes import MeetingMinutes
 from app.models.task import ProgressCallback
-from app.pipeline import extractors
-from app.pipeline.classify_scene import classify_scene
-from app.pipeline.merge_and_validate import merge_and_validate
-from app.pipeline.preprocess_transcript import preprocess_transcript
-from app.profiles.scene_configs import get_scene_config
+from app.agent import extractors
+from app.agent.classify_scene import classify_scene
+from app.agent.merge_and_validate import merge_and_validate
+from app.agent.preprocess_transcript import preprocess_transcript
+from app.agent_presets.scene_configs import get_scene_config
 from app.services.llm_client import LLMClient
 
 
@@ -30,26 +30,17 @@ async def extract_minutes(
     )
     scene_config = get_scene_config(classification.scene_id)
 
-    participants = await extractors.extract_participants(
+    extracted = await extractors.extract_meeting_minutes(
         preprocessed, scene_config, industry, llm, on_progress, 40
-    )
-    key_points = await extractors.extract_key_points(
-        preprocessed, scene_config, industry, llm, on_progress, 55
-    )
-    todo_list = await extractors.extract_todo_list(
-        preprocessed, scene_config, industry, llm, on_progress, 70
-    )
-    decisions = await extractors.extract_decisions(
-        preprocessed, scene_config, industry, llm, on_progress, 85
     )
 
     return await merge_and_validate(
         scene_id=classification.scene_id,
         industry=industry,
-        participants=participants,
-        key_points=key_points,
-        todo_list=todo_list,
-        decisions=decisions,
+        participants=extracted.participants,
+        key_points=extracted.key_points,
+        todo_list=extracted.todo_list,
+        decisions=extracted.decisions,
         transcript=preprocessed.text,
         preprocessed=preprocessed,
         scene_config=scene_config,

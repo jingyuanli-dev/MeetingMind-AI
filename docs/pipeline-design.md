@@ -77,7 +77,7 @@ ProgressCallback = Callable[[str, dict], None]
 ### 2.3 异常传播
 
 - Pipeline 内部未捕获异常 → `MinutesService` 捕获 → WS 推送 `error`（`pipeline_failed` 或具体 code）
-- Validator 校验失败 → 重试 1 次对应 extractor → 仍失败则抛 `PipelineValidationError` → WS `error`（`pipeline_failed`）
+- Validator 校验失败 → `extract_fields` 字段级重提取（带修正指令）→ 最多 `MAX_VALIDATION_RETRIES` 轮 → 仍失败则抛 `PipelineValidationError` → WS `error`（`pipeline_failed`）
 
 ---
 
@@ -85,11 +85,14 @@ ProgressCallback = Callable[[str, dict], None]
 
 | 项 | 设计 |
 | --- | --- |
-| 输入 | 原始转写字符串（`parse_transcript` 输出；SRT 含时间轴，在此阶段剥离） |
-| 输出 | `PreprocessedTranscript(text: str, speakers: list[str], chunks: list[str])` |
-| 清洗 | 去 BOM、统一换行、合并连续空行、trim；`.srt` 额外剥离序号行与时间轴行 |
+| 输入 | 原始转写字符串（`parse_transcript` 输出；SRT 含时间轴，在此阶段结构化解析） |
+| 输出 | `PreprocessedTranscript(utterances, text, speakers, chunks)`；`utterances` 为主数据，`text`/`speakers`/`chunks` 派生 |
+| SRT 解析 | 按块读取序号 / 时间轴 / 对白；非法块 warning 跳过 |
+| 发言合并 | 同一说话人连续 cue/行合并为一条 utterance；无说话人前缀续接上条 |
+| 去噪 | 子句级剥离 `FILLER_WORDS`（嗯/啊/就是说等）；「这个/那个」仅边界剥离，保留「这个模块」类短语 |
 | 说话人 | 识别 `[Name]:` / `Name：` 前缀；无法识别则 `speaker=None` |
-| 分块 | MVP：`MAX_CHARS=12000`；超长调用 `ChunkSummarizer` stub（截断 + log）；分块边界优先段落 |
+| JSON | `serialize_utterances_json()` 输出 `[{"speaker","text"}]`；MVP extractor 仍消费派生 `chunks[0]` 文本 |
+| 分块 | `MAX_CHARS=12000`；按 utterance 边界累加分块；单条超长整段保留 + warning |
 | 回调 | `on_progress("stage", {"name": "preprocessing", "progress": N})` |
 
 ---
@@ -169,12 +172,13 @@ on_progress("partial_<block>", {<block>_array})
 
 | 项 | 设计 |
 | --- | --- |
-| 合并 | 四路结果 + `scene_id` + `industry` → `MeetingMinutes` |
-| Schema 校验 | Pydantic v2 `MeetingMinutes.model_validate` |
-| 场景校验矩阵 | 见 §7.2 `OutputProfile` 可执行规则 |
-| `original_content` | `NLIValidator` stub：子串包含检查（case-insensitive） |
-| owner 对齐 | `todo_list.owner` 与 `participants.name` 模糊匹配（可选 warning，不阻断） |
-| 重试 | 校验失败 → 将错误信息注入 Prompt 重调**失败字段对应 extractor** 1 次 |
+| 合并 | 统一提取结果 + `scene_id` + `industry` → `MeetingMinutes` |
+| 结构校验 | Pydantic v2 `MeetingMinutes.model_validate`；`OutputProfile` 场景规则；`original_content` 子串检查 |
+| 语义校验（规则） | 跨字段重复（key_points/decisions/todo_list）、决策 status 与措辞矛盾 |
+| 语义校验（LLM） | 可选，`ENABLE_LLM_SEMANTIC_VALIDATION=true` 时启用；结构层通过后单次 LLM 质检 |
+| owner 对齐 | `todo_list.owner` 与 `participants.name` 模糊匹配（warning，写入 `extra_info.validation_warnings`） |
+| 重试 | 校验失败 → `extract_fields` 字段级重提取（仅重生成失败字段，其余 frozen）→ 最多 `MAX_VALIDATION_RETRIES` 轮 |
+| 熔断 | 达最大重试仍失败 → `PipelineValidationError` → WS `error`（`pipeline_failed`） |
 | 回调 | `stage(validating)` → 返回最终 `MeetingMinutes` |
 
 ---

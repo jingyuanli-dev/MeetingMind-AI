@@ -25,7 +25,7 @@
 
 将 V1「单次 LLM + 通用 Prompt → JSON」升级为：
 
-**场景分类路由 · 会议纪要提取 workflow · multi-agent 分块提取 · 数据可追溯 · Pydantic schema validation · WebSocket 流式交付**
+**场景分类路由 · 会议纪要提取 workflow · 统一 JSON 提取（长文本 Map-Reduce）· 数据可追溯 · Pydantic schema validation · WebSocket 流式交付**
 
 ```mermaid
 flowchart TB
@@ -39,7 +39,7 @@ flowchart TB
         Parse[parse_transcript]
         Stage1[步骤1 预处理]
         Stage2[步骤2 场景分类与Prompt路由]
-        Stage3[步骤3 multi-agent分块提取]
+        Stage3[步骤3 extract_meeting_minutes]
         Stage4[步骤4 合并校验与输出]
         Mongo[(MongoDB)]
     end
@@ -122,9 +122,9 @@ V1 根因：**将所有复杂度压缩进一次 LLM 调用，把概率性输出�
 
 ### 3.1 会议纪要提取 workflow
 
-编排方式：OpenAI 原生 API + multi-agent 顺序编排。实现位于 `backend/app/pipeline/`（编排入口 `extract_minutes.py`）；场景/行业模板位于 `backend/app/profiles/scene/` 与 `backend/app/profiles/industry/`。
+编排方式：OpenAI 原生 API + 顺序编排。实现位于 `backend/app/agent/`（`extract_minutes()` 于 `__init__.py`，统一提取于 `extractors.extract_meeting_minutes`）；场景/行业模板位于 `app/agent_presets/`。
 
-**步骤 1 — 预处理**：清洗、说话人解析、长文本分块（超长 MVP 截断 + 接口预留）
+**步骤 1 — 预处理**：清洗、说话人解析、按 utterance 长文本分块（`preprocessed.chunks`；供 Map-Reduce 消费）
 
 **步骤 2 — 场景分类与 Prompt 路由**
 
@@ -141,7 +141,7 @@ flowchart TB
     Pre --> Cls[场景识别]
     Cls -->|高置信| SceneRoute[SceneProvider.get_scene_config]
     Cls -->|低置信或未识别| General[general 配置]
-    SceneRoute --> Ext[结构化提取 Agent]
+    SceneRoute --> Ext[extract_meeting_minutes]
     General --> Ext
     Industry[IndustryProvider.software_dev] --> Ext
 ```
@@ -176,16 +176,21 @@ class SceneProvider:
 
 后续新场景仅需新增 `SceneConfig` + Prompt 文件；若需额外字段可通过 `metadata.scene_extensions` 扩展，主 Schema 保持稳定。
 
-**步骤 3 — multi-agent 分块结构化提取**（MVP 可串行，完成后逐块 WS 推送）
+**步骤 3 — 统一 JSON 结构化提取**（`extract_meeting_minutes`，见 [ADR-P002](../logs/adr/pipeline/002-unified-extraction-vs-four-way.md)）
 
-| 提取 Agent | 关键约束 |
+- **典型 LLM 开销**：2 次（1 classify + 1 extract；用户指定场景或规则命中时 classify 可跳过 LLM）
+- 单次 `chat_json` 产出含 `participants` / `key_points` / `todo_list` / `decisions` 四数组的完整 JSON；System Prompt 含场景模板 + 行业 addon + **字段边界**说明
+- 解析后推送四路 `partial_*`（**伪 partial**：单 JSON 解析后按块切片，前端契约不变）
+- **长文本 Map-Reduce**（`len(chunks) > 1`）：逐 chunk map 提取 → 合并去重 → 带候选的最终 extract 对齐 owner/participants 并产出最终 JSON；map 阶段增量推送累积 `partial_*`
+
+| 字段 | 关键约束 |
 | --- | --- |
-| participants | name, role, confidence, original_content |
-| discussion | topic, point, speaker, original_content |
-| action_items | owner 对齐；status=tentative |
-| decisions | 提议 vs 已定 |
+| participants | name, role, confidence |
+| key_points | topic, point, speaker, original_content |
+| todo_list | owner 对齐 participants；deadline、status |
+| decisions | 提议 vs 已定（confirmed / proposed）；original_content |
 
-**步骤 4 — 合并与 schema 校验**：对齐、Pydantic schema validation、original_content 子串抽检、重试 1 次 → 存 MongoDB → WS `complete`
+**步骤 4 — 合并与 schema 校验**：组装 `MeetingMinutes`、`OutputProfile` 场景规则、`original_content` 子串校验；校验失败时 **整包重试 1 次**（带错误上下文重调 `extract_meeting_minutes`，非按字段重试）→ WS `complete`
 
 ### 3.2 统一数据模型
 
@@ -244,7 +249,7 @@ class MeetingMinutes(BaseModel):
 1. 用户在上传页选择 **音频** 或 **转写文本** 文件
 2. `POST /api/meetings/upload` → 获得 `meeting_id`
 3. 前端建立 `WebSocket /ws/meetings/{id}`
-4. 后端会议纪要提取 workflow 每完成一步/一字段块，推送 WS 事件
+4. 后端会议纪要提取 workflow 推送 stage / `classified_scene` / `partial_*`（extract 阶段为单 JSON 解析后的伪 partial）等 WS 事件
 5. 前端增量渲染四块纪要；收到 `complete` 后可导出 JSON
 
 ```mermaid
@@ -333,7 +338,7 @@ MVP 仅接受转写文档（`.txt` / `.srt`），不含音频 ASR。测试环境
 
 ## Task 05：后续优化（超出 MVP）
 
-- Golden set 评估、长文本 Map-Reduce、json_repair
+- Golden set 评估、json_repair（长文本 Map-Reduce 已在 `extract_meeting_minutes` 落地）
 - 其他行业领域按 `IndustryProvider` 模板接入
 - 其他会议场景类型（`brainstorm`、`cross_team` 等）按 `SceneProvider` 模板接入
 - 正式度维度实现、NLI 事实校验

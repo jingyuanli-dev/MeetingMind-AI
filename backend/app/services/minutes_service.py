@@ -2,8 +2,8 @@
 from pathlib import Path
 
 from app.config import INDUSTRY
-from app.pipeline import extract_minutes
-from app.pipeline.merge_and_validate import PipelineValidationError
+from app.agent import extract_minutes
+from app.agent.merge_and_validate import PipelineValidationError
 from app.services.llm_client import create_llm_client
 from app.services.task_manager import task_manager
 from app.services.transcript_parser import parse_transcript

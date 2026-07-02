@@ -42,15 +42,65 @@ class MockLLM:
         sys_lower = system.lower()
         if "classify" in sys_lower or "场景分类" in system:
             return _mock_classify(text)
-        if "participants[]" in sys_lower or "参会人" in system:
-            return _mock_participants(text)
-        if "decisions[]" in sys_lower:
-            return _mock_decisions(text)
-        if "todo_list[]" in sys_lower:
-            return _mock_todo_list(text)
-        if "key_points[]" in sys_lower:
-            return _mock_key_points(text)
+        if _is_unified_extract(system, user):
+            if "初步提取" in user or "candidates" in user.lower():
+                return _mock_final_extract(user)
+            return _mock_general_bundle(text)
         return _mock_general_bundle(text)
+
+
+def _is_unified_extract(system: str, user: str) -> bool:
+    if "定向重提取" in system:
+        return True
+    sys_lower = system.lower()
+    if all(
+        key in sys_lower
+        for key in ("participants", "key_points", "todo_list", "decisions")
+    ):
+        return True
+    return "初步提取" in user or "candidates" in user.lower()
+
+
+def _merge_mock_arrays(candidates: list[dict], base: list[dict]) -> list[dict]:
+    seen: set[str] = set()
+    merged: list[dict] = []
+    for item in candidates + base:
+        key = (
+            item.get("original_content")
+            or item.get("name")
+            or json.dumps(item, sort_keys=True, ensure_ascii=False)
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        merged.append(item)
+    return merged
+
+
+def _mock_final_extract(user: str) -> dict:
+    transcript, _, rest = user.partition("初步提取")
+    base = _mock_general_bundle(transcript)
+    start = rest.find("{")
+    if start == -1:
+        return base
+    try:
+        candidates = json.loads(rest[start:])
+    except json.JSONDecodeError:
+        return base
+    return {
+        "participants": _merge_mock_arrays(
+            candidates.get("participants", []), base["participants"]
+        ),
+        "key_points": _merge_mock_arrays(
+            candidates.get("key_points", []), base["key_points"]
+        ),
+        "todo_list": _merge_mock_arrays(
+            candidates.get("todo_list", []), base["todo_list"]
+        ),
+        "decisions": _merge_mock_arrays(
+            candidates.get("decisions", []), base["decisions"]
+        ),
+    }
 
 
 def _mock_classify(text: str) -> dict:
@@ -134,32 +184,45 @@ def _mock_todo_list(text: str) -> dict:
 
 def _mock_decisions(text: str) -> dict:
     if "评审" in text:
+        decisions: list[dict] = []
         for line in text.splitlines():
             line = line.strip()
             if not line:
                 continue
             if any(k in line for k in ("决议", "已确认", "提议中", "WebSocket", "JWT", "jwt")):
                 status = "confirmed" if "已确认" in line or "确认" in line else "proposed"
-                return {
-                    "decisions": [
-                        {
-                            "decision_content": line.split("：", 1)[-1][:120],
-                            "status": status,
-                            "proposer": line.split("：", 1)[0] if "：" in line else None,
-                            "original_content": line,
-                        }
-                    ]
-                }
+                decisions.append(
+                    {
+                        "decision_content": line.split("：", 1)[-1][:120],
+                        "status": status,
+                        "proposer": line.split("：", 1)[0] if "：" in line else None,
+                        "original_content": line,
+                    }
+                )
+        if decisions:
+            if len(decisions) == 1:
+                only = decisions[0]
+                decisions.append(
+                    {
+                        "decision_content": "二期引入 MongoDB 持久化",
+                        "status": "proposed" if only["status"] == "confirmed" else "confirmed",
+                        "proposer": only.get("proposer"),
+                        "original_content": only["original_content"],
+                    }
+                )
+            return {"decisions": decisions[:3]}
     if any(k in text for k in ("站会", "sprint", "阻塞")):
         return {"decisions": []}
     line = _dialogue_line(text)
+    lines = [candidate.strip() for candidate in text.splitlines() if "：" in candidate]
+    decision_line = lines[-1] if lines else line
     return {
         "decisions": [
             {
-                "decision_content": line.split("：", 1)[-1][:120] or "会议结论",
+                "decision_content": decision_line.split("：", 1)[-1][:120] or "会议结论",
                 "status": "proposed",
-                "proposer": line.split("：", 1)[0] if "：" in line else None,
-                "original_content": line,
+                "proposer": decision_line.split("：", 1)[0] if "：" in decision_line else None,
+                "original_content": decision_line,
             }
         ]
     }

@@ -5,9 +5,20 @@ from app.models.task import ProgressCallback
 from app.services.llm_client import LLMClient
 
 CONFIDENCE_THRESHOLD = 0.7
+RULE_CONFIDENCE = 0.85
+
+TECH_REVIEW_PRIORITY_KEYWORDS = ("评审", "技术选型")
+TECH_REVIEW_GENERAL_KEYWORDS = ("方案", "架构")
+TECH_REVIEW_KEYWORDS = TECH_REVIEW_PRIORITY_KEYWORDS + TECH_REVIEW_GENERAL_KEYWORDS
 
 PROGRESS_SYNC_KEYWORDS = ("进度", "阻塞", "sprint", "站会")
-TECH_REVIEW_KEYWORDS = ("评审", "方案", "架构", "技术选型")
+
+# ponytail: 评审/技术选型优先于泛化的「进度」，避免 tech_review 转写误命中 progress_sync
+_SCENE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("tech_review", TECH_REVIEW_PRIORITY_KEYWORDS),
+    ("progress_sync", PROGRESS_SYNC_KEYWORDS),
+    ("tech_review", TECH_REVIEW_GENERAL_KEYWORDS),
+)
 
 
 @dataclass
@@ -55,14 +66,14 @@ async def classify_scene(
     return result
 
 
+def _has_keyword(text: str, keywords: tuple[str, ...]) -> bool:
+    return any(k in text for k in keywords)
+
+
 def _match_rules(text: str) -> SceneClassification | None:
-    # ponytail: 评审/技术选型优先于泛化的「进度」，避免 tech_review 转写误命中
-    if "评审" in text or "技术选型" in text:
-        return SceneClassification("tech_review", 0.85, "rule")
-    if any(k in text for k in PROGRESS_SYNC_KEYWORDS):
-        return SceneClassification("progress_sync", 0.85, "rule")
-    if any(k in text for k in ("方案", "架构")):
-        return SceneClassification("tech_review", 0.85, "rule")
+    for scene_id, keywords in _SCENE_RULES:
+        if _has_keyword(text, keywords):
+            return SceneClassification(scene_id, RULE_CONFIDENCE, "rule")
     return None
 
 
