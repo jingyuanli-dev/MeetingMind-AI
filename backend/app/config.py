@@ -27,6 +27,21 @@ ENABLE_LLM_SEMANTIC_VALIDATION = (
     os.getenv("ENABLE_LLM_SEMANTIC_VALIDATION", "false").lower() == "true"
 )
 
+def get_chunk_max_chars() -> int:
+    explicit = os.getenv("CHUNK_MAX_CHARS")
+    if explicit:
+        return max(4000, int(explicit))
+    context_window = int(os.getenv("LLM_CONTEXT_WINDOW", "32000"))
+    system_reserve = int(os.getenv("CHUNK_SYSTEM_TOKEN_RESERVE", "6000"))
+    output_reserve = int(os.getenv("CHUNK_OUTPUT_TOKEN_RESERVE", "4096"))
+    safety_ratio = float(os.getenv("CHUNK_SAFETY_RATIO", "0.85"))
+    chars_per_token = float(os.getenv("CHUNK_CHARS_PER_TOKEN", "0.75"))
+    max_cap = int(os.getenv("CHUNK_MAX_CHARS_CAP", "48000"))
+    token_budget = (context_window - system_reserve - output_reserve) * safety_ratio
+    char_budget = int(token_budget * chars_per_token)
+    return max(4000, min(char_budget, max_cap))
+
+
 DOC_EXTENSIONS = {".txt", ".srt"}
 ALLOWED_EXTENSIONS = DOC_EXTENSIONS
 

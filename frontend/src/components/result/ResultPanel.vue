@@ -14,6 +14,9 @@ const { workingMinutes, updateMinutes } = useWorkingMinutes(props.state)
 const activeView = ref<SummaryView>('card')
 
 const isExtracting = computed(() => props.state.currentStage?.name === 'extracting')
+const isGenerating = computed(() =>
+  ['uploading', 'connecting', 'streaming'].includes(props.state.status),
+)
 
 function exportSummary(format: ExportFormat) {
   if (!workingMinutes.value) return
@@ -45,6 +48,7 @@ function exportSummary(format: ExportFormat) {
     <template v-else>
       <SummaryStateBar
         :stream-text="state.streamText"
+        :is-generating="isGenerating"
         :active-view="activeView"
         @update:active-view="activeView = $event"
         @export="exportSummary"
@@ -93,14 +97,13 @@ function exportSummary(format: ExportFormat) {
   height: 100%;
   border: 1px solid var(--mm-border);
   border-radius: var(--mm-card-radius);
-  box-shadow: var(--mm-card-shadow);
   background: var(--mm-card-bg);
 }
 
 .result-panel :deep(.el-card__header) {
-  padding: 16px 20px;
+  padding: 14px 20px;
   border-bottom: 1px solid var(--mm-border);
-  background: linear-gradient(to bottom, #fff, var(--mm-primary-soft));
+  background: var(--mm-primary);
 }
 
 .result-panel :deep(.el-card__body) {
@@ -110,7 +113,7 @@ function exportSummary(format: ExportFormat) {
 .panel-title {
   font-size: 18px;
   font-weight: 600;
-  color: var(--mm-title);
+  color: #fff;
 }
 
 .empty {

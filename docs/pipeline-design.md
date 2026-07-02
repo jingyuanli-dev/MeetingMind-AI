@@ -27,7 +27,7 @@ flowchart LR
 | `extract_minutes.py` | 编排入口，串联四阶段 |
 | `preprocess_transcript.py` | 清洗、说话人解析、分块 |
 | `classify_scene.py` | 场景分类与路由 |
-| `extractors.py` | 四路结构化提取 |
+| `extractors.py` | 统一 JSON 结构化提取 |
 | `merge_and_validate.py` | 合并、Schema 校验、重试 |
 
 ---
@@ -71,7 +71,7 @@ ProgressCallback = Callable[[str, dict], None]
 | --- | --- |
 | `preprocessing` | 0–15 |
 | `classifying` | 15–25 |
-| `extracting` | 25–85（四 extractor 各 ~15） |
+| `extracting` | 25–85（单次/Map-Reduce 提取阶段） |
 | `validating` | 85–100 |
 
 ### 2.3 异常传播
@@ -113,41 +113,53 @@ ProgressCallback = Callable[[str, dict], None]
 
 ## 5. 阶段 3 — `extractors.py`
 
-四路 **串行** extractor（MVP），每完成一路推送对应 `partial_*`：
+**统一 JSON 提取**（见 [ADR-P002](../logs/adr/pipeline/002-unified-extraction-vs-four-way.md)）：单次 LLM 调用产出完整 JSON（`participants`、`key_points`、`todo_list`、`decisions`），解析后按字段推送四路 `partial_*`（**伪 partial**：前端契约不变，非四次 LLM 调用）。
 
-| 函数 | LLM 输出 JSON 键 | partial 事件 | progress 增量 |
-| --- | --- | --- | --- |
-| `extract_participants` | `participants[]` | `partial_participants` | +~15 |
-| `extract_key_points` | `key_points[]` | `partial_key_points` | +~15 |
-| `extract_todo_list` | `todo_list[]` | `partial_todo_list` | +~15 |
-| `extract_decisions` | `decisions[]` | `partial_decisions` | +~15 |
+| 函数 | 职责 |
+| --- | --- |
+| `extract_meeting_minutes` | 主提取入口；单 chunk 一次 LLM；多 chunk Map-Reduce |
+| `extract_fields` | 校验失败后的字段级重提取（仅重生成失败字段，其余 frozen） |
 
-### 5.1 Prompt 模板结构
+### 5.1 单 chunk 路径
 
-每条 extractor 的 system prompt 由三部分拼接：
+```
+extract_meeting_minutes → _extract_from_llm → _parse_extract_response → _emit_partial_events ×4
+```
+
+### 5.2 多 chunk Map-Reduce
+
+1. **Map**：各 chunk 并行 `_extract_from_llm`，每块合并后 `_emit_partial_events`（累积快照，增量 UX）
+2. **Reduce**：`_extract_final` 对齐全文、去重、产出最终 JSON
+3. 最终 `_emit_partial_events ×4`
+
+### 5.3 Prompt 模板结构
+
+system prompt 由以下部分拼接：
 
 ```
 {scene_prompt}          # 来自 SceneConfig.prompt_template
 {industry_addon}        # 来自 software_dev.get_prompt_addon()
+{field_isolation}       # 字段边界隔离（替代旧四路 extractor）
+{deadline_rules}        # 基准日期与截止时间规则
 {json_schema_instruction}
 ```
 
 user prompt：
 
 ```
-{transcript_chunk}      # PreprocessedTranscript.chunks 逐块或合并
+{transcript_chunk}      # 单 chunk：PreprocessedTranscript.text；Map 阶段逐块
 ```
 
 **`original_content` 要求**：Prompt 明确要求 LLM 引用原文子串填入各实体的 `original_content` 字段。
 
-### 5.2 LLM 调用
+### 5.4 LLM 调用
 
 ```python
 result = await llm.chat_json(system_prompt, user_prompt)
 # → dict，经 Pydantic 局部模型校验（Participant / KeyPoint / TodoList / Decision）
 ```
 
-### 5.3 场景权重提示（`OutputProfile`）
+### 5.5 场景权重提示（`OutputProfile`）
 
 | 场景 | 提取侧重 |
 | --- | --- |
@@ -157,14 +169,16 @@ result = await llm.chat_json(system_prompt, user_prompt)
 
 权重通过 `scene_prompt` 片段注入，非运行时参数切换。
 
-### 5.4 进度回调
+### 5.6 进度回调
 
-每 extractor 开始/完成时：
+提取完成或 Map 阶段每块合并后：
 
 ```python
 on_progress("stage", {"name": "extracting", "progress": current_progress})
 on_progress("partial_<block>", {<block>_array})
 ```
+
+字段级重试（`extract_fields`）完成后同样推送 `partial_*`，更新前端四卡。
 
 ---
 

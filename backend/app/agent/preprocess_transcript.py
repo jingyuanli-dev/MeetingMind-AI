@@ -3,12 +3,13 @@ import logging
 import re
 from dataclasses import dataclass
 
-from app.agent.agent_log import log_agent_node
+from app.services.logger import log_agent_node
+from app.config import get_chunk_max_chars
 from app.models.task import ProgressCallback
 
 logger = logging.getLogger(__name__)
 
-MAX_CHARS = 12000
+MAX_CHARS = get_chunk_max_chars()
 
 FILLER_WORDS: frozenset[str] = frozenset(
     {

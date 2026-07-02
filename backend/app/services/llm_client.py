@@ -12,7 +12,15 @@ from app.models.task import ProgressCallback
 
 logger = logging.getLogger(__name__)
 
-DeltaCallback = Callable[[str, str], None]
+DeltaCallback = Callable[[str, str, str], None]  # (label, kind, delta) where kind is "reasoning"|"output"
+
+
+def _delta_reasoning(delta: object) -> str:
+    for key in ("reasoning_content", "reasoning"):
+        value = getattr(delta, key, None)
+        if value:
+            return str(value)
+    return ""
 
 
 class LLMClient(Protocol):
@@ -32,16 +40,47 @@ def build_llm_delta(
 ) -> DeltaCallback | None:
     if not on_progress:
         return None
-    return lambda _lbl, delta: on_progress("llm_delta", {"label": label, "delta": delta})
+    return lambda _lbl, kind, delta: on_progress(
+        "llm_delta", {"label": label, "kind": kind, "delta": delta}
+    )
+
+
+def _mock_reasoning_text(label: str) -> str:
+    hints = {
+        "classify": "识别会议类型关键词与语境，比对 progress_sync / tech_review / general 特征",
+        "extract": "通读转写，梳理参会人、讨论脉络、行动项与决策边界",
+        "extract_final": "合并各段候选，去重并核对 owner 与 participants 对齐",
+        "extract_retry": "根据校验反馈定向修正字段，保留已确认内容",
+        "semantic_validate": "检查跨字段语义重复与字段归属是否合理",
+    }
+    base = hints.get(label, "分析转写文本并提取结构化字段")
+    if label.startswith("extract_chunk_"):
+        base = f"分段 {label.removeprefix('extract_chunk_')}：提取本段参会人、要点、待办与决策线索"
+    return base
+
+
+async def _emit_text_deltas(
+    text: str,
+    on_delta: DeltaCallback | None,
+    label: str,
+    kind: str,
+) -> None:
+    if not on_delta:
+        return
+    chunk_size = 20
+    for start in range(0, len(text), chunk_size):
+        on_delta(label, kind, text[start : start + chunk_size])
+        await asyncio.sleep(0)
 
 
 async def _emit_mock_deltas(content: str, on_delta: DeltaCallback | None, label: str) -> None:
     if not on_delta:
         return
-    chunk_size = 20
-    for start in range(0, len(content), chunk_size):
-        on_delta(label, content[start : start + chunk_size])
-        await asyncio.sleep(0)
+    stream_label = label or "mock"
+    on_delta(stream_label, "output", "")
+    await asyncio.sleep(0)
+    await _emit_text_deltas(_mock_reasoning_text(stream_label), on_delta, stream_label, "reasoning")
+    await _emit_text_deltas(content, on_delta, stream_label, "output")
 
 
 class OpenAILLM:
@@ -59,6 +98,7 @@ class OpenAILLM:
         on_delta: DeltaCallback | None = None,
         label: str = "",
     ) -> dict:
+        stream_label = label or "llm"
         stream = await self._client.chat.completions.create(
             model=OPENAI_MODEL,
             messages=[
@@ -68,15 +108,29 @@ class OpenAILLM:
             response_format={"type": "json_object"},
             stream=True,
         )
+        if on_delta:
+            on_delta(stream_label, "output", "")
+            await asyncio.sleep(0)
+
         content_parts: list[str] = []
         async for chunk in stream:
-            delta = chunk.choices[0].delta.content or ""
+            delta_obj = chunk.choices[0].delta
+            reasoning = _delta_reasoning(delta_obj)
+            if reasoning and on_delta:
+                on_delta(stream_label, "reasoning", reasoning)
+                await asyncio.sleep(0)
+            delta = delta_obj.content or ""
             if not delta:
                 continue
             content_parts.append(delta)
             if on_delta:
-                on_delta(label, delta)
-        content = "".join(content_parts) or "{}"
+                on_delta(stream_label, "output", delta)
+                await asyncio.sleep(0)
+        content = "".join(content_parts)
+        if on_delta and not content_parts:
+            on_delta(stream_label, "output", content or "{}")
+        if not content.strip():
+            return {}
         return json.loads(content)
 
 

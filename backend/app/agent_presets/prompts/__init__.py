@@ -14,6 +14,10 @@ def get_field_isolation() -> str:
     return (_PROMPTS_PKG / "field_isolation.md").read_text(encoding="utf-8").strip()
 
 
+def get_reduce_dedup() -> str:
+    return (_PROMPTS_PKG / "reduce_dedup.md").read_text(encoding="utf-8").strip()
+
+
 def get_deadline_rules(reference_date: str) -> str:
     template = (_PROMPTS_PKG / "deadline_rules.md").read_text(encoding="utf-8").strip()
     return template.replace("{reference_date}", reference_date)

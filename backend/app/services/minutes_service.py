@@ -4,7 +4,7 @@ from pathlib import Path
 
 from app.config import INDUSTRY
 from app.agent import extract_minutes
-from app.agent.error_log import log_pipeline_error
+from app.services.logger import log_pipeline_error
 from app.agent.merge_and_validate import PipelineValidationError
 from app.services.llm_client import create_llm_client
 from app.services.task_manager import task_manager

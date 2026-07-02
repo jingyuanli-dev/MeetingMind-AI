@@ -36,7 +36,7 @@ flowchart TB
         StreamSvc[流式事件推送]
     end
 
-    subgraph domain [领域层 app/pipeline]
+    subgraph domain [领域层 app/agent]
         Pre[Preprocessor]
         Cls[SceneClassifier]
         Ext[extract_meeting_minutes]
@@ -47,6 +47,7 @@ flowchart TB
     subgraph infrastructure [基础设施层]
         LLM[LLM Provider]
         Storage[文件存储]
+        Logger[agent.log / error.log]
     end
 
     WebUI --> REST
@@ -73,9 +74,10 @@ flowchart TB
 | REST API | 见 [api-spec.md §2](api-spec.md#2-rest-api) |
 | WebSocket | 见 [api-spec.md §3](api-spec.md#3-websocket) |
 | `MinutesService` | 应用层：协调解析与 Pipeline、`extract_minutes()`、`TaskManager`、WS 推送 |
-| `app/pipeline/` | 会议纪要提取 workflow 领域层；代码位于 `app/agent/`；详见 [pipeline-design.md](pipeline-design.md) |
+| `app/agent/` | 会议纪要提取 workflow 领域层；详见 [pipeline-design.md](pipeline-design.md) |
 | `TaskManager` | 内存：运行时 `TaskStatus`、进度、可选完成态缓存；进程重启后丢失 |
 | LLM | 接口 + Mock；生产接 OpenAI 兼容 API |
+| `logger.py` | Pipeline 节点日志与错误落盘（`{LOG_DIR}/agent.log`、`error.log`） |
 
 ### 1.3 MVP 部署视图
 
@@ -83,9 +85,12 @@ flowchart TB
 flowchart LR
     Browser --> FE[Vue dist :5173]
     Browser --> BE[FastAPI :8000]
-    BE --> FS[uploads/]
+    BE --> FS[UPLOAD_DIR]
+    BE --> Logs[LOG_DIR]
     BE --> OpenAI[OpenAI API]
 ```
+
+Docker 部署时 `./data` → `/data`（含 `uploads/`）、`./log` → `/log`（`agent.log`、`error.log`）。
 
 ### 1.4 术语与标识符
 
@@ -100,13 +105,17 @@ flowchart LR
 | `tech_review` | 会议场景类型：技术评审会 |
 | `general` | 会议场景类型：通用兜底（低置信度或未识别时） |
 | `software_dev` | 行业领域标识：软件开发 |
-| `SceneProvider` | 场景 Prompt 配置模块；见 `app/profiles/scene_configs.py` |
-| `IndustryProvider` | 行业词表扩展模块；见 `app/profiles/software_dev.py` |
+| `SceneProvider` | 场景 Prompt 配置模块；见 `app/agent_presets/scene_configs.py` |
+| `IndustryProvider` | 行业词表扩展模块；见 `app/agent_presets/industry_terms/`（`get_prompt_addon()`） |
+| `OutputProfile` | 场景输出校验规则；见 `app/agent_presets/output_profile/` |
+| `get_scene_prompt()` | 从 `app/agent_presets/prompts/*.md` 加载场景 Prompt（importlib.resources） |
+| `normalize_deadline` | 待办 deadline 规范化；见 `app/agent/normalize_deadline.py` |
+| `llm_delta` | WS 流式 LLM 增量推送辅助；见 `app/services/llm_client.py` 的 `build_llm_delta()` |
 | `MeetingMinutes` | 结构化纪要 JSON schema；字段定义见 [api-spec.md §4](api-spec.md#4-数据-schema) |
 | `partial_*` | WebSocket 增量字段推送事件；extract 阶段为单 JSON 解析后的伪 partial（契约不变）；见 [api-spec.md §3](api-spec.md#3-websocket) |
 | `classified_scene` | WebSocket 场景分类结果事件；见 [api-spec.md §3](api-spec.md#3-websocket) |
 | `original_content` | 数据可追溯字段；结构化实体指向原文片段 |
-| MockLLM / MockLLM | 测试替身（test double）；pytest 环境替代 OpenAI 调用 |
+| `MockLLM` | 测试替身（test double）；pytest 环境替代 OpenAI 调用 |
 
 ---
 
@@ -118,6 +127,8 @@ MVP 采用 **纯内存存储**（无数据库）：
 | --- | --- | --- |
 | **内存**（`TaskManager`） | `meeting_id` → `TaskStatus`、进度、WS 回调上下文；可选缓存已完成 `minutes` | 进程内；重启丢失 |
 | **前端本地 state** | `complete` 事件中的完整 `MeetingMinutes`；导出 JSON 数据源 | 当前浏览器会话；刷新丢失 |
+| **文件系统** `UPLOAD_DIR` | 上传转写（默认 `backend/uploads/`；Docker 为 `/data/uploads`） | 持久；需定期清理 |
+| **文件系统** `LOG_DIR` | `agent.log`、`error.log` | 持久 |
 
 交付路径：workflow 运行中更新内存进度 → `extract_minutes()` 完成 → `TaskManager` 标记完成 → WS 推送 `complete`（含全量纪要）→ 前端本地持有。
 
@@ -134,30 +145,32 @@ REST 上传仅创建任务并落盘文件；**Pipeline 在 WebSocket 首次连�
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `meeting_id` | `str` | REST 返回的任务标识 |
-| `file_path` | `str` | 上传文件在 `uploads/` 下的路径 |
+| `file_path` | `str` | 上传文件在 `UPLOAD_DIR` 下的路径 |
 | `file_type` | `Literal["document"]` | 转写文档；经 `parse_transcript` 读取原文 |
-| `scene_override` | `str \| None` | 用户指定场景（`progress_sync` / `tech_review` / `general`）；`None` 表示自动识别 |
-| `status` | `Literal["pending", "running", "complete", "failed"]` | 任务生命周期 |
-
-可选扩展（MVP 可内联于 `TaskStatus`）：`minutes: MeetingMinutes | None`（完成态缓存，供重复 WS 重放）。
+| `scene` | `str \| None` | 用户指定场景（`progress_sync` / `tech_review` / `general`）；`None` 表示自动识别 |
+| `state` | `TaskState`（`pending` / `running` / `complete` / `error`） | 任务生命周期 |
+| `progress` | `int` | 当前进度百分比（0–100） |
+| `minutes` | `MeetingMinutes \| None` | 完成态缓存，供重复 WS 重放 |
+| `error` | `dict[str, str] \| None` | 失败时 `{code, message}` |
+| `ws_callbacks` | `list[ProgressCallback]` | WS 进度推送回调列表 |
 
 #### 时序与防重复
 
-1. `POST /api/meetings/upload` → `TaskManager.create()` → `status=pending`，**不**启动 pipeline
+1. `POST /api/meetings/upload` → `TaskManager.create()` → `state=pending`，**不**启动 pipeline
 2. 客户端连接 `WebSocket /ws/meetings/{meeting_id}`
-3. 首连且 `status=pending` → `asyncio.create_task` 启动 pipeline，**加锁**将 `status` 置为 `running`
-4. pipeline 完成 → `status=complete` 并 WS 推送 `complete`；失败 → `status=failed` 并推送 `error`
+3. 首连且 `state=pending` → `asyncio.create_task` 启动 pipeline，**加锁**将 `state` 置为 `running`
+4. pipeline 完成 → `state=complete` 并 WS 推送 `complete`；失败 → `state=error` 并推送 `error`
 
 **重复 WebSocket 连接**（同一 `meeting_id`）：
 
-| 当前 `status` | 行为 |
+| 当前 `state` | 行为 |
 | --- | --- |
 | `running` | 拒绝第二连接（关闭 WS 或推送 `error`，不启动第二个 pipeline） |
 | `complete` | 不重跑 pipeline；重放 `complete`（及可选的已缓存 `minutes`） |
-| `failed` | 推送 `error` 或拒绝；MVP 不要求自动重试，用户重新上传 |
+| `error` | 推送 `error` 或拒绝；MVP 不要求自动重试，用户重新上传 |
 | `pending` | 仅首个连接触发 pipeline（锁保证单次） |
 
-`TaskManager` 公开方法（建议）：`create` / `get` / `try_start_pipeline`（锁 + 状态迁移）/ `mark_complete` / `mark_failed`。
+`TaskManager` 公开方法：`create` / `get` / `try_start_pipeline`（锁 + 状态迁移）/ `mark_complete` / `mark_error` / `register_ws_callback` / `emit_progress`。
 
 ---
 
@@ -193,14 +206,21 @@ REST 上传仅创建任务并落盘文件；**Pipeline 在 WebSocket 首次连�
 
 ### 4.2 预留接口（Stub，不实现细节）
 
+**已实现（MVP 范围内）**
+
+| 模块 | 路径 | 行为 |
+| --- | --- | --- |
+| `IndustryProvider` | `app/agent_presets/industry_terms/__init__.py` 的 `get_prompt_addon()` | 仅 `software_dev` 返回术语/角色词表；其他 industry 抛 `NotImplementedError` |
+
+**Stub / 扩展点**
+
 | 模块 | 接口 | MVP 行为 |
 | --- | --- | --- |
-| `IndustryProvider` | `get_prompt_addon(industry)` | 仅 `software_dev` 返回术语/角色词表；其他 industry 抛 `NotImplementedError` 或 fallback 到 software_dev 模板 |
-| `FormalityAdapter` | `adjust_prompt(formality)` | 返回原 Prompt，注释预留 |
-| `ChunkSummarizer` | `summarize_chunks(text)` | 超长文本直接截断 + TODO 日志 |
+| `FormalityAdapter` | `adjust_prompt(formality)` | 返回原 Prompt，注释预留；代码中尚未引入 |
+| `ChunkSummarizer` | `summarize_chunks(text)` | **已由 Map-Reduce 替代**（`app/agent/extractors.py`：map 并行 → reduce dedup）；保留为二期「预摘要」扩展点 |
 | `TranscriptParser` | `parse_transcript(path)` | `.txt` / `.srt` 原样读取 UTF-8 文本；SRT 时间轴在 `preprocess_transcript` 剥离（详见 [api-spec.md §8.1](api-spec.md#81-转写文档解析)） |
 | `TranscriptParser`（预留） | `.json` / `.vtt` | MVP 不实现；二期按同接口扩展 |
-| `NLIValidator` | `verify_original_content(text, original_content)` | 仅子串包含检查 |
+| `NLIValidator` | `verify_original_content(text, original_content)` | 仅子串包含检查；代码中尚未引入 |
 | 其他行业 | `medical / legal / ...` | 文档说明：复制 `software_dev` 模板接入 |
 
 转写文档经 `parse_transcript` → `preprocess_transcript`（SRT 剥离时间轴）→ Pipeline。
@@ -236,11 +256,24 @@ python-multipart
 pydantic>=2.0
 openai>=1.0
 httpx
+websockets
 pytest
 pytest-asyncio
 ```
 
 REST/WS 路径、环境变量与上传限制见 [api-spec.md §2、§6](api-spec.md#2-rest-api)。
+
+**architecture 级环境变量摘要**（完整说明见 [api-spec.md](api-spec.md)；默认值见 `app/config.py`）：
+
+| 变量 | 用途 |
+| --- | --- |
+| `DATA_DIR` | 数据根目录（默认项目根 `data/`；Docker 为 `/data`） |
+| `UPLOAD_DIR` | 上传转写目录（默认 `backend/uploads/`；Docker 为 `/data/uploads`） |
+| `LOG_DIR` | 日志目录（默认项目根 `log/`；Docker 为 `/log`） |
+| `INDUSTRY` | 行业领域标识（默认 `software_dev`） |
+| `MAX_VALIDATION_RETRIES` | 校验失败字段级重试上限 |
+| `ENABLE_LLM_SEMANTIC_VALIDATION` | 是否启用 LLM 语义校验 |
+| `CHUNK_*` / `LLM_CONTEXT_WINDOW` | 长文本分块参数（`get_chunk_max_chars()`） |
 
 ---
 
@@ -284,32 +317,57 @@ MeetingMind-AI/
 │   │   │   ├── task_manager.py            # 内存运行时状态（单例 task_manager）
 │   │   │   ├── minutes_service.py         # 协调 agent workflow + WS 推送
 │   │   │   ├── transcript_parser.py       # .txt / .srt 原样读取
-│   │   │   └── llm_client.py              # MockLLM + OpenAI 兼容客户端
+│   │   │   ├── llm_client.py              # MockLLM + OpenAI 兼容客户端
+│   │   │   └── logger.py                  # Pipeline 节点日志与错误落盘
 │   │   ├── agent/                         # 纪要提取 workflow；见 pipeline-design.md
 │   │   │   ├── __init__.py                # extract_minutes() 编排入口
 │   │   │   ├── preprocess_transcript.py
 │   │   │   ├── classify_scene.py
 │   │   │   ├── extractors.py              # extract_meeting_minutes 统一 JSON 提取
-│   │   │   └── merge_and_validate.py
+│   │   │   ├── merge_and_validate.py
+│   │   │   ├── normalize_deadline.py      # 待办 deadline 规范化
+│   │   │   └── validators/               # 分层校验
+│   │   │       ├── structural.py
+│   │   │       ├── semantic_rules.py
+│   │   │       ├── semantic_llm.py
+│   │   │       ├── validation_issue.py
+│   │   │       └── text_utils.py
 │   │   └── agent_presets/
 │   │       ├── scene_configs.py           # SceneConfig dict + get_scene_config()
-│   │       └── software_dev.py            # 行业术语/角色词表
+│   │       ├── prompts/                   # *.md 由 importlib.resources 加载
+│   │       │   ├── progress_sync.md
+│   │       │   ├── tech_review.md
+│   │       │   ├── general.md
+│   │       │   ├── field_isolation.md
+│   │       │   ├── reduce_dedup.md
+│   │       │   └── deadline_rules.md
+│   │       ├── output_profile/            # OutputProfile 场景校验规则
+│   │       └── industry_terms/            # 行业词表
+│   │           └── software_dev.py
 │   ├── tests/
 │   │   ├── conftest.py                    # pytest 公共 fixture
 │   │   ├── test_api.py                    # REST + WS 集成
 │   │   ├── test_pipeline.py               # extract_minutes() 端到端（MockLLM）
 │   │   ├── test_preprocess_srt.py         # SRT 解析与 preprocess 分块
-│   │   └── test_match_rules.py            # 场景关键词规则匹配
+│   │   ├── test_match_rules.py            # 场景关键词规则匹配
+│   │   ├── test_merge_validate.py         # merge_and_validate 分层校验
+│   │   ├── test_normalize_deadline.py     # deadline 规范化
+│   │   ├── test_chunk_config.py           # 长文本分块配置
+│   │   ├── test_scene_prompts.py          # prompts/*.md 加载
+│   │   └── test_error_log.py              # logger 错误落盘
 │   ├── pytest.ini
 │   ├── uploads/                           # gitignore
 │   └── requirements.txt
 │
 ├── data/
-│   └── mock_transcripts/                  # PRD §5 验收数据集
-│       ├── progress_sync.txt
-│       ├── tech_review.txt
-│       ├── general_mixed.txt
-│       └── project.srt                    # SRT 预处理与分块用例
+│   ├── mock_transcripts/                  # PRD §5 验收数据集
+│   │   ├── progress_sync.txt
+│   │   ├── tech_review.txt
+│   │   ├── general_mixed.txt
+│   │   └── project.srt                    # SRT 预处理与分块用例
+│   └── uploads/                           # Docker 挂载上传目录（本地 dev 默认 backend/uploads/）
+│
+├── log/                                   # agent.log, error.log（gitignore）
 │
 ├── docs/                                  # 产品/架构/API/Pipeline 文档与 ADR
 ├── .env.example
@@ -334,8 +392,12 @@ MeetingMind-AI/
 | SceneClassifier | `app/agent/classify_scene.py` |
 | `extract_meeting_minutes()` | `app/agent/extractors.py` |
 | Merger + Validator | `app/agent/merge_and_validate.py` + `app/agent/validators/`（分层校验；失败时 `extract_fields` 字段级重试，最多 `MAX_VALIDATION_RETRIES` 轮） |
+| Prompt 模板 | `app/agent_presets/prompts/` + `get_scene_prompt()` |
+| `OutputProfile` / 场景校验规则 | `app/agent_presets/output_profile/` |
 | `SceneProvider` | `app/agent_presets/scene_configs.py` |
-| `IndustryProvider` | `app/agent_presets/software_dev.py` |
+| `get_prompt_addon()` | `app/agent_presets/industry_terms/__init__.py` |
+| Deadline 规范化 | `app/agent/normalize_deadline.py` |
+| 日志 | `app/services/logger.py` → `{LOG_DIR}/agent.log`、`error.log` |
 | LLM | `app/services/llm_client.py` |
 | 领域模型 | `app/models/meeting_minutes.py` |
 
@@ -351,6 +413,11 @@ MeetingMind-AI/
 | `backend/tests/test_pipeline.py` | `extract_minutes()` 端到端（MockLLM） |
 | `backend/tests/test_preprocess_srt.py` | `preprocess_transcript` / SRT 解析 |
 | `backend/tests/test_match_rules.py` | `classify_scene` 关键词规则优先级 |
+| `backend/tests/test_merge_validate.py` | `merge_and_validate` 分层校验与字段级重试 |
+| `backend/tests/test_normalize_deadline.py` | `normalize_deadline` 待办日期规范化 |
+| `backend/tests/test_chunk_config.py` | `get_chunk_max_chars()` 分块参数 |
+| `backend/tests/test_scene_prompts.py` | `get_scene_prompt()` prompts/*.md 加载 |
+| `backend/tests/test_error_log.py` | `logger.py` 错误落盘 |
 
 `MockLLM` 仅在 pytest 环境启用（`LLM_PROVIDER=mock`）。MockLLM 契约见 [pipeline-design.md §8](pipeline-design.md#8-测试契约--mockllm)。
 

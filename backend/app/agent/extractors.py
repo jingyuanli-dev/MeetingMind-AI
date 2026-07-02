@@ -1,3 +1,4 @@
+import asyncio
 import json
 from dataclasses import dataclass
 from datetime import date
@@ -6,10 +7,15 @@ from pydantic import BaseModel
 
 from app.models.meeting_minutes import Decision, KeyPoint, Participant, TodoList
 from app.models.task import ProgressCallback
-from app.agent.agent_log import log_agent_node
+from app.services.logger import log_agent_node
 from app.agent.normalize_deadline import normalize_todo_deadlines
 from app.agent.preprocess_transcript import PreprocessedTranscript
-from app.agent_presets.prompts import get_deadline_rules, get_field_isolation, get_scene_prompt
+from app.agent_presets.prompts import (
+    get_deadline_rules,
+    get_field_isolation,
+    get_reduce_dedup,
+    get_scene_prompt,
+)
 from app.agent_presets.scene_configs import SceneConfig
 from app.agent_presets.industry_terms import get_prompt_addon
 from app.services.llm_client import LLMClient, build_llm_delta
@@ -112,6 +118,8 @@ def _emit_partial_events(
 
 
 def _merge_extracted_fields(results: list[ExtractedFields]) -> ExtractedFields:
+    # ponytail: dedupe by original_content/name only; catches same-chunk LLM dupes and
+    # verbatim repeats, not cross-chunk semantic dupes — those go to Reduce prompt.
     participants = _dedupe_items([p for r in results for p in r.participants])
     key_points = _dedupe_items([k for r in results for k in r.key_points])
     todo_list = _dedupe_items([t for r in results for t in r.todo_list])
@@ -179,8 +187,8 @@ async def _extract_final(
     user = (
         f"基准日期（「今天」= {reference_date.isoformat()}）\n\n"
         f"完整转写：\n{transcript}\n\n"
-        f"初步提取候选（可能重复或矛盾，请对齐 owner/participants、去重并产出最终 JSON）：\n"
-        f"合并候选时按三层隔离去重，decisions 只保留静态定论。\n"
+        f"初步提取候选（可能重复或矛盾，请对齐 owner/participants、去重并产出最终 JSON）：\n\n"
+        f"{get_reduce_dedup()}\n\n"
         f"{_serialize_candidates(candidates)}"
     )
     data = await llm.chat_json(
@@ -236,21 +244,19 @@ async def extract_meeting_minutes(
     )
 
     if len(chunks) <= 1:
-        data = await llm.chat_json(
-            system,
+        fields = await _extract_from_llm(
             preprocessed.text,
-            on_delta=build_llm_delta(on_progress, "extract"),
+            system,
+            llm,
+            reference_date,
+            on_progress,
             label="extract",
         )
-        fields = _parse_extract_response(data, reference_date)
         _emit_partial_events(fields, on_progress)
         _log_extracted_counts("extract_meeting_minutes", "single_pass_complete", fields)
         return fields
 
-    map_results: list[ExtractedFields] = []
-    accumulated = ExtractedFields([], [], [], [])
-
-    for index, chunk in enumerate(chunks, start=1):
+    async def extract_chunk(index: int, chunk: str) -> tuple[int, ExtractedFields]:
         chunk_fields = await _extract_from_llm(
             chunk,
             system,
@@ -259,8 +265,16 @@ async def extract_meeting_minutes(
             on_progress,
             label=f"extract_chunk_{index}",
         )
-        map_results.append(chunk_fields)
-        accumulated = _merge_extracted_fields([accumulated, chunk_fields])
+        return index, chunk_fields
+
+    gathered = await asyncio.gather(
+        *(extract_chunk(index, chunk) for index, chunk in enumerate(chunks, start=1))
+    )
+    map_results = [
+        chunk_fields
+        for _, chunk_fields in sorted(gathered, key=lambda item: item[0])
+    ]
+    for index, chunk_fields in enumerate(map_results, start=1):
         log_agent_node(
             "extract_meeting_minutes",
             "map_chunk",
@@ -273,9 +287,13 @@ async def extract_meeting_minutes(
                 "decisions": len(chunk_fields.decisions),
             },
         )
+
+    accumulated = ExtractedFields([], [], [], [])
+    for chunk_fields in map_results:
+        accumulated = _merge_extracted_fields([accumulated, chunk_fields])
         _emit_partial_events(accumulated, on_progress)
 
-    candidates = _merge_extracted_fields(map_results)
+    candidates = accumulated
     log_agent_node(
         "extract_meeting_minutes",
         "reduce_start",
@@ -369,13 +387,14 @@ async def extract_fields(
     reference_date = date.today()
     chunks = [chunk for chunk in preprocessed.chunks if chunk.strip()]
     if len(chunks) <= 1:
-        data = await llm.chat_json(
-            system,
+        parsed = await _extract_from_llm(
             preprocessed.text,
-            on_delta=build_llm_delta(on_progress, "extract_retry"),
+            system,
+            llm,
+            reference_date,
+            on_progress,
             label="extract_retry",
         )
-        parsed = _parse_extract_response(data, reference_date)
     else:
         parsed = await _extract_final(
             preprocessed.text,
@@ -388,5 +407,6 @@ async def extract_fields(
         )
 
     merged = _merge_retried_fields(frozen, parsed, fields_to_retry)
+    _emit_partial_events(merged, on_progress)
     _log_extracted_counts("extract_fields", "complete", merged)
     return merged

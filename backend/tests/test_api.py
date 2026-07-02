@@ -45,13 +45,18 @@ def test_upload_and_ws_flow(client):
 
     with client.websocket_connect(f"/ws/meetings/{meeting_id}") as ws:
         events = []
-        for _ in range(50):
+        for _ in range(100):
             msg = ws.receive_json()
             events.append(msg)
             if msg["event"] in ("complete", "error"):
                 break
 
         assert any(e["event"] == "complete" for e in events), events
+        llm_deltas = [e for e in events if e["event"] == "llm_delta"]
+        assert llm_deltas, events
+        assert all("kind" in e["payload"] for e in llm_deltas), llm_deltas
+        assert any(e["payload"]["kind"] == "reasoning" for e in llm_deltas), llm_deltas
+        assert any(e["payload"]["kind"] == "output" for e in llm_deltas), llm_deltas
         complete = next(e for e in events if e["event"] == "complete")
         assert complete["payload"]["minutes"]["scene_id"] == "progress_sync"
 
@@ -68,7 +73,7 @@ def test_upload_srt_and_ws_flow(client):
 
     with client.websocket_connect(f"/ws/meetings/{meeting_id}") as ws:
         events = []
-        for _ in range(50):
+        for _ in range(100):
             msg = ws.receive_json()
             events.append(msg)
             if msg["event"] in ("complete", "error"):

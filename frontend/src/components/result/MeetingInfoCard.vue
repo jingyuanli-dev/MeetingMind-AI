@@ -116,10 +116,11 @@ const meetingType = computed(
 
 .participant-chip {
   display: inline-block;
-  padding: 4px 12px;
-  background: var(--mm-primary-soft);
-  color: var(--mm-primary);
-  border-radius: 16px;
+  padding: 3px 10px;
+  background: var(--mm-card-bg);
+  color: var(--mm-accent-participants);
+  border: 1px solid var(--mm-accent-participants);
+  border-radius: var(--mm-card-radius);
   font-size: 13px;
   line-height: 1.4;
 }

@@ -1,11 +1,11 @@
 import json
 
-from app.agent.error_log import log_pipeline_error
+from app.services.logger import log_pipeline_error
 
 
 def test_log_pipeline_error_writes_failed_issues(tmp_path, monkeypatch):
-    monkeypatch.setattr("app.agent.error_log.LOG_DIR", tmp_path)
-    monkeypatch.setattr("app.agent.error_log._CONFIGURED", False)
+    monkeypatch.setattr("app.services.logger.LOG_DIR", tmp_path)
+    monkeypatch.setattr("app.services.logger._CONFIGURED", set())
 
     log_pipeline_error(
         "meeting-123",

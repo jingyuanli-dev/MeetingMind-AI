@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from app.agent.agent_log import log_agent_node
+from app.services.logger import log_agent_node
 from app.models.task import ProgressCallback
 from app.services.llm_client import LLMClient, build_llm_delta
 

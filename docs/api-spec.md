@@ -126,7 +126,7 @@ WS /ws/meetings/{meeting_id}
 | `partial_key_points` | 讨论要点块 |
 | `partial_todo_list` | 待办块 |
 | `partial_decisions` | 决策块 |
-| `llm_delta` | LLM 流式 token（按 label 分段） |
+| `llm_delta` | LLM 流式 token（按 label + kind 分段） |
 | `complete` | 完成，含完整纪要 |
 | `error` | 失败 |
 
@@ -281,12 +281,16 @@ WS /ws/meetings/{meeting_id}
   "event": "llm_delta",
   "payload": {
     "label": "classify",
-    "delta": "{\"scene_id\":"
+    "kind": "reasoning",
+    "delta": "识别参会人…"
   }
 }
 ```
 
-> `label` 标识当前 LLM 调用段落，常见取值：`classify`、`extract`、`extract_chunk_{i}`、`extract_final`、`extract_retry`、`semantic_validate`。前端按 label 分段追加 `delta` 文本。
+- `label` 标识当前 LLM 调用段落，常见取值：`classify`、`extract`、`extract_chunk_{i}`、`extract_final`、`extract_retry`、`semantic_validate`
+- `kind` 取值：`reasoning` | `output`（默认 `output`，兼容旧客户端）
+- 仅 reasoning 模型（如 o-series / DeepSeek-R1 等）会产生 `reasoning` 流；普通模型只有 `output`
+- 前端按 `label + kind` 分段追加 `delta` 文本
 
 #### `complete`
 

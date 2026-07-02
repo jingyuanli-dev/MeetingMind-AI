@@ -3,7 +3,7 @@ from datetime import date
 from app.config import ENABLE_LLM_SEMANTIC_VALIDATION, MAX_VALIDATION_RETRIES
 from app.models.meeting_minutes import Decision, KeyPoint, MeetingMinutes, Participant, TodoList
 from app.models.task import ProgressCallback
-from app.agent.agent_log import log_agent_node
+from app.services.logger import log_agent_node
 from app.agent import extractors
 from app.agent.extractors import ExtractedFields
 from app.agent.normalize_deadline import normalize_todo_deadlines

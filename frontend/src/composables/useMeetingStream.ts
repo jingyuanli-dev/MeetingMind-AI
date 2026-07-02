@@ -21,19 +21,24 @@ const initialState = (): MeetingStreamState => ({
 export function useMeetingStream() {
   const state = reactive<MeetingStreamState>(initialState())
   let ws: WebSocket | null = null
-  let currentLlmLabel: string | null = null
+  let currentLlmSegment: string | null = null
 
   function appendStreamLine(line: string) {
     state.streamText = state.streamText ? `${state.streamText}\n${line}` : line
   }
 
-  function appendLlmDelta(label: string, delta: string) {
-    if (label !== currentLlmLabel) {
-      if (state.streamText) state.streamText += '\n'
-      state.streamText += `[llm:${label}] `
-      currentLlmLabel = label
+  function appendLlmDelta(label: string, kind: string, delta: string) {
+    const segment = `${kind}:${label}`
+    if (segment !== currentLlmSegment) {
+      const tag = kind === 'reasoning' ? `[推理:${label}] ` : `[输出:${label}] `
+      const prefix = state.streamText ? `${state.streamText}\n${tag}` : tag
+      state.streamText = delta ? prefix + delta : prefix
+      currentLlmSegment = segment
+      return
     }
-    state.streamText += delta
+    if (delta) {
+      state.streamText = `${state.streamText}${delta}`
+    }
   }
 
   function resetPartials() {
@@ -46,7 +51,7 @@ export function useMeetingStream() {
     state.currentStage = null
     state.classifiedScene = null
     state.streamText = ''
-    currentLlmLabel = null
+    currentLlmSegment = null
   }
 
   function closeWs() {
@@ -99,8 +104,10 @@ export function useMeetingStream() {
       }
       case 'llm_delta': {
         const label = (payload.label as string) ?? 'unknown'
+        const kind = (payload.kind as string) ?? 'output'
         const delta = (payload.delta as string) ?? ''
-        appendLlmDelta(label, delta)
+        appendLlmDelta(label, kind, delta)
+        if (state.status === 'connecting') state.status = 'streaming'
         break
       }
       case 'complete':
@@ -131,8 +138,16 @@ export function useMeetingStream() {
     }
 
     ws.onmessage = (ev) => {
-      const msg = JSON.parse(ev.data)
-      dispatchEvent(msg.event, msg.payload)
+      try {
+        const msg = JSON.parse(String(ev.data)) as {
+          event?: string
+          payload?: Record<string, unknown>
+        }
+        if (!msg.event || !msg.payload) return
+        dispatchEvent(msg.event, msg.payload)
+      } catch {
+        state.error = { code: 'ws_parse_error', message: 'WS 消息解析失败' }
+      }
     }
 
     ws.onerror = () => {

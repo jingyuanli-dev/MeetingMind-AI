@@ -69,6 +69,6 @@ pytest -v
 
 1. 前端 POST `/api/meetings/upload` 上传文件，获得 `meeting_id`
 2. 连接 WS `/ws/meetings/{meeting_id}` 订阅进度与纪要
-3. 后端 Pipeline：预处理 → 场景分类 → 四路提取 → 合并校验
+3. 后端 Pipeline：预处理 → 场景分类 → 统一 JSON 提取 → 合并校验
 4. 前端收到 `complete` 事件后可导出 JSON
 

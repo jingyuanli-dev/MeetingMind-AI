@@ -62,7 +62,7 @@ function toggleTodo(index: number, checked: boolean) {
             :rows="2"
             animated
           />
-          <p v-else-if="!minutes.decisions.length" class="placeholder">等待提取…</p>
+          <p v-else-if="!minutes.decisions.length" class="placeholder">无</p>
           <ul v-else class="decision-list">
             <li v-for="(d, i) in minutes.decisions" :key="i">
               <div class="decision-content">
@@ -86,7 +86,7 @@ function toggleTodo(index: number, checked: boolean) {
           :rows="3"
           animated
         />
-        <p v-else-if="!minutes.todo_list.length" class="placeholder">等待提取…</p>
+        <p v-else-if="!minutes.todo_list.length" class="placeholder">无</p>
         <div v-else class="todo-table">
           <div class="todo-header">
             <span class="col-check" />
@@ -132,9 +132,9 @@ function toggleTodo(index: number, checked: boolean) {
 }
 
 .content-section + .content-section {
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px dashed var(--mm-border);
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--mm-border);
 }
 
 .subsection-title {
@@ -211,21 +211,23 @@ function toggleTodo(index: number, checked: boolean) {
 }
 
 .todo-row {
-  border-radius: 8px;
-  margin-bottom: 6px;
-  transition: background-color 0.2s ease;
+  margin-bottom: 4px;
+  border-left: 3px solid transparent;
 }
 
 .todo-row--completed {
   background: var(--mm-success-soft);
+  border-left-color: var(--mm-success);
 }
 
 .todo-row--in-progress {
   background: var(--mm-warning-soft);
+  border-left-color: var(--mm-warning);
 }
 
 .todo-row--pending {
   background: var(--mm-neutral-soft);
+  border-left-color: var(--mm-text-tertiary);
 }
 
 .col-task {
@@ -234,11 +236,11 @@ function toggleTodo(index: number, checked: boolean) {
 
 .status-badge {
   display: inline-block;
-  padding: 2px 8px;
-  border-radius: 10px;
+  padding: 1px 8px;
+  border-radius: var(--mm-card-radius);
   font-size: 12px;
-  font-weight: 500;
-  line-height: 1.5;
+  font-weight: 600;
+  line-height: 1.6;
 }
 
 .status-badge--completed {

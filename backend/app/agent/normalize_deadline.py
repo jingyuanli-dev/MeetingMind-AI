@@ -44,14 +44,13 @@ def normalize_deadline(raw: str | None, reference_date: date) -> str | None:
 
     lowered = text.lower()
     if _has_unparsed_remainder(text, lowered):
-        return text
+        return None
 
     target_date = _resolve_target_date(text, lowered, reference_date)
     target_time = _resolve_target_time(text, lowered)
 
     if target_date is None:
-        # ponytail: regex-only parser; vague phrases like「站会前」stay as-is until rules expand.
-        return text
+        return None
 
     if target_time:
         return f"{target_date.isoformat()} {target_time}"

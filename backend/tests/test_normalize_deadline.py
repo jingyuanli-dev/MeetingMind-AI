@@ -35,8 +35,8 @@ def test_normalize_deadline_next_week_friday():
     assert normalize_deadline("下周五", REF) == "2026-07-10"
 
 
-def test_normalize_deadline_unparseable_keeps_original():
-    assert normalize_deadline("明天站会前", REF) == "明天站会前"
+def test_normalize_deadline_unparseable_returns_none():
+    assert normalize_deadline("明天站会前", REF) is None
 
 
 def test_normalize_todo_deadlines_batch():
