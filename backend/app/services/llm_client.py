@@ -1,17 +1,47 @@
-﻿import json
+﻿import asyncio
+import json
 import logging
 import re
+from collections.abc import Callable
 from typing import Protocol
 
 from openai import AsyncOpenAI
 
 from app.config import LLM_PROVIDER, OPENAI_BASE_URL, OPENAI_MODEL, OPENROUTER_API_KEY
+from app.models.task import ProgressCallback
 
 logger = logging.getLogger(__name__)
 
+DeltaCallback = Callable[[str, str], None]
+
 
 class LLMClient(Protocol):
-    async def chat_json(self, system: str, user: str) -> dict: ...
+    async def chat_json(
+        self,
+        system: str,
+        user: str,
+        *,
+        on_delta: DeltaCallback | None = None,
+        label: str = "",
+    ) -> dict: ...
+
+
+def build_llm_delta(
+    on_progress: ProgressCallback | None,
+    label: str,
+) -> DeltaCallback | None:
+    if not on_progress:
+        return None
+    return lambda _lbl, delta: on_progress("llm_delta", {"label": label, "delta": delta})
+
+
+async def _emit_mock_deltas(content: str, on_delta: DeltaCallback | None, label: str) -> None:
+    if not on_delta:
+        return
+    chunk_size = 20
+    for start in range(0, len(content), chunk_size):
+        on_delta(label, content[start : start + chunk_size])
+        await asyncio.sleep(0)
 
 
 class OpenAILLM:
@@ -21,32 +51,59 @@ class OpenAILLM:
             kwargs["base_url"] = OPENAI_BASE_URL
         self._client = AsyncOpenAI(**kwargs)
 
-    async def chat_json(self, system: str, user: str) -> dict:
-        resp = await self._client.chat.completions.create(
+    async def chat_json(
+        self,
+        system: str,
+        user: str,
+        *,
+        on_delta: DeltaCallback | None = None,
+        label: str = "",
+    ) -> dict:
+        stream = await self._client.chat.completions.create(
             model=OPENAI_MODEL,
             messages=[
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
             response_format={"type": "json_object"},
+            stream=True,
         )
-        content = resp.choices[0].message.content or "{}"
+        content_parts: list[str] = []
+        async for chunk in stream:
+            delta = chunk.choices[0].delta.content or ""
+            if not delta:
+                continue
+            content_parts.append(delta)
+            if on_delta:
+                on_delta(label, delta)
+        content = "".join(content_parts) or "{}"
         return json.loads(content)
 
 
 class MockLLM:
     """ponytail: keyword heuristics only; swap for fixture files if tests grow."""
 
-    async def chat_json(self, system: str, user: str) -> dict:
+    async def chat_json(
+        self,
+        system: str,
+        user: str,
+        *,
+        on_delta: DeltaCallback | None = None,
+        label: str = "",
+    ) -> dict:
         text = user
         sys_lower = system.lower()
         if "classify" in sys_lower or "场景分类" in system:
-            return _mock_classify(text)
-        if _is_unified_extract(system, user):
+            result = _mock_classify(text)
+        elif _is_unified_extract(system, user):
             if "初步提取" in user or "candidates" in user.lower():
-                return _mock_final_extract(user)
-            return _mock_general_bundle(text)
-        return _mock_general_bundle(text)
+                result = _mock_final_extract(user)
+            else:
+                result = _mock_general_bundle(text)
+        else:
+            result = _mock_general_bundle(text)
+        await _emit_mock_deltas(json.dumps(result, ensure_ascii=False), on_delta, label or "mock")
+        return result
 
 
 def _is_unified_extract(system: str, user: str) -> bool:
@@ -241,4 +298,3 @@ def create_llm_client() -> LLMClient:
     if LLM_PROVIDER == "mock" or not OPENROUTER_API_KEY:
         return MockLLM()
     return OpenAILLM()
-

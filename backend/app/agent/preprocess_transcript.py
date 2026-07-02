@@ -3,6 +3,7 @@ import logging
 import re
 from dataclasses import dataclass
 
+from app.agent.agent_log import log_agent_node
 from app.models.task import ProgressCallback
 
 logger = logging.getLogger(__name__)
@@ -286,6 +287,12 @@ def preprocess_transcript(
     if on_progress:
         on_progress("stage", {"name": "preprocessing", "progress": 5})
 
+    log_agent_node(
+        "preprocess_transcript",
+        "start",
+        {"source_format": source_format, "input_len": len(transcript)},
+    )
+
     normalized = normalize_raw(transcript)
     if source_format == ".srt":
         cues = parse_srt_cues(normalized)
@@ -304,6 +311,17 @@ def preprocess_transcript(
 
     if on_progress:
         on_progress("stage", {"name": "preprocessing", "progress": 15})
+
+    log_agent_node(
+        "preprocess_transcript",
+        "complete",
+        {
+            "utterances": len(utterances),
+            "speakers": speakers,
+            "chunks": len(chunks),
+            "text_len": len(text),
+        },
+    )
 
     return PreprocessedTranscript(
         utterances=utterances,

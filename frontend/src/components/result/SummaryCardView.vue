@@ -28,5 +28,7 @@ const emit = defineEmits<{
 .summary-card-view {
   display: flex;
   flex-direction: column;
+  gap: 4px;
+  padding-top: 4px;
 }
 </style>

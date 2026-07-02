@@ -30,7 +30,6 @@ export interface Decision {
 export interface MeetingMinutes {
   type?: string | null
   started?: string | null
-  time?: string | null
   title?: string | null
   scene_id: string
   industry?: string
@@ -56,4 +55,5 @@ export interface MeetingStreamState {
   }
   minutes: MeetingMinutes | null
   error: { code: string; message: string } | null
+  streamText: string
 }

@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Literal
 
-ValidationField = Literal["participants", "key_points", "todo_list", "decisions"]
+ValidationField = Literal["participants", "key_points", "todo_list", "decisions", "unknown"]
 ValidationSeverity = Literal["error", "warning"]
 
 

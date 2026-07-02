@@ -15,11 +15,26 @@ const initialState = (): MeetingStreamState => ({
   },
   minutes: null,
   error: null,
+  streamText: '',
 })
 
 export function useMeetingStream() {
   const state = reactive<MeetingStreamState>(initialState())
   let ws: WebSocket | null = null
+  let currentLlmLabel: string | null = null
+
+  function appendStreamLine(line: string) {
+    state.streamText = state.streamText ? `${state.streamText}\n${line}` : line
+  }
+
+  function appendLlmDelta(label: string, delta: string) {
+    if (label !== currentLlmLabel) {
+      if (state.streamText) state.streamText += '\n'
+      state.streamText += `[llm:${label}] `
+      currentLlmLabel = label
+    }
+    state.streamText += delta
+  }
 
   function resetPartials() {
     state.partials.participants = []
@@ -30,6 +45,8 @@ export function useMeetingStream() {
     state.error = null
     state.currentStage = null
     state.classifiedScene = null
+    state.streamText = ''
+    currentLlmLabel = null
   }
 
   function closeWs() {
@@ -42,34 +59,65 @@ export function useMeetingStream() {
 
   function dispatchEvent(event: string, payload: Record<string, unknown>) {
     switch (event) {
-      case 'stage':
-        state.currentStage = payload as { name: string; progress: number }
+      case 'stage': {
+        const stage = payload as { name: string; progress: number }
+        state.currentStage = stage
+        appendStreamLine(`[${stage.name}] ${stage.progress}%`)
         if (state.status === 'connecting') state.status = 'streaming'
         break
-      case 'classified_scene':
-        state.classifiedScene = payload as { scene_id: string; confidence?: number }
+      }
+      case 'classified_scene': {
+        const scene = payload as { scene_id: string; confidence?: number }
+        state.classifiedScene = scene
+        const confidence = scene.confidence != null ? ` (${scene.confidence})` : ''
+        appendStreamLine(`[场景] ${scene.scene_id}${confidence}`)
         break
-      case 'partial_participants':
-        state.partials.participants = (payload.participants as typeof state.partials.participants) ?? []
+      }
+      case 'partial_participants': {
+        const items = (payload.participants as typeof state.partials.participants) ?? []
+        state.partials.participants = items
+        appendStreamLine(`[partial] participants: ${items.length} 条`)
         break
-      case 'partial_key_points':
-        state.partials.key_points = (payload.key_points as typeof state.partials.key_points) ?? []
+      }
+      case 'partial_key_points': {
+        const items = (payload.key_points as typeof state.partials.key_points) ?? []
+        state.partials.key_points = items
+        appendStreamLine(`[partial] key_points: ${items.length} 条`)
         break
-      case 'partial_todo_list':
-        state.partials.todo_list = (payload.todo_list as typeof state.partials.todo_list) ?? []
+      }
+      case 'partial_todo_list': {
+        const items = (payload.todo_list as typeof state.partials.todo_list) ?? []
+        state.partials.todo_list = items
+        appendStreamLine(`[partial] todo_list: ${items.length} 条`)
         break
-      case 'partial_decisions':
-        state.partials.decisions = (payload.decisions as typeof state.partials.decisions) ?? []
+      }
+      case 'partial_decisions': {
+        const items = (payload.decisions as typeof state.partials.decisions) ?? []
+        state.partials.decisions = items
+        appendStreamLine(`[partial] decisions: ${items.length} 条`)
         break
+      }
+      case 'llm_delta': {
+        const label = (payload.label as string) ?? 'unknown'
+        const delta = (payload.delta as string) ?? ''
+        appendLlmDelta(label, delta)
+        break
+      }
       case 'complete':
         state.minutes = payload.minutes as MeetingMinutes
         state.meetingId = (payload.meeting_id as string) ?? state.meetingId
         state.status = 'complete'
+        appendStreamLine('[完成] 纪要已生成')
         break
-      case 'error':
-        state.error = payload as { code: string; message: string }
+      case 'error': {
+        const err = payload as { code: string; message: string }
+        state.error = err
         state.status = 'error'
+        if (err.code !== 'pipeline_failed') {
+          appendStreamLine(`[错误] ${err.message} (${err.code})`)
+        }
         break
+      }
     }
   }
 

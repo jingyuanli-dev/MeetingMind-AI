@@ -1,7 +1,6 @@
 import type { MeetingMinutes } from '../types/meeting'
 import {
   formatDateTime,
-  formatDuration,
   formatMeetingTitle,
   formatParticipantDisplay,
   formatSceneType,
@@ -14,7 +13,6 @@ export function minutesToMarkdown(minutes: MeetingMinutes): string {
   lines.push(`# ${formatMeetingTitle(minutes)}`)
   lines.push('')
   lines.push(`- **会议时间**：${formatDateTime(minutes.started)}`)
-  lines.push(`- **会议时长**：${formatDuration(minutes.time)}`)
   lines.push(`- **主持人**：${inferHostName(minutes.participants)}`)
   lines.push(`- **会议类型**：${minutes.type?.trim() || formatSceneType(minutes.scene_id)}`)
   lines.push('')

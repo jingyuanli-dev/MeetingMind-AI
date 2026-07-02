@@ -2,6 +2,7 @@
 from app.models.meeting_minutes import MeetingMinutes
 from app.models.task import ProgressCallback
 from app.agent import extractors
+from app.agent.agent_log import log_agent_node
 from app.agent.classify_scene import classify_scene
 from app.agent.merge_and_validate import merge_and_validate
 from app.agent.preprocess_transcript import preprocess_transcript
@@ -18,6 +19,17 @@ async def extract_minutes(
     on_progress: ProgressCallback | None = None,
     source_format: str | None = None,
 ) -> MeetingMinutes:
+    log_agent_node(
+        "extract_minutes",
+        "start",
+        {
+            "scene": scene,
+            "industry": industry,
+            "source_format": source_format,
+            "transcript_len": len(transcript),
+        },
+    )
+
     preprocessed = preprocess_transcript(
         transcript, on_progress, source_format=source_format
     )
@@ -34,7 +46,7 @@ async def extract_minutes(
         preprocessed, scene_config, industry, llm, on_progress, 40
     )
 
-    return await merge_and_validate(
+    minutes = await merge_and_validate(
         scene_id=classification.scene_id,
         industry=industry,
         participants=extracted.participants,
@@ -47,3 +59,16 @@ async def extract_minutes(
         llm=llm,
         on_progress=on_progress,
     )
+
+    log_agent_node(
+        "extract_minutes",
+        "complete",
+        {
+            "scene_id": minutes.scene_id,
+            "participants": len(minutes.participants),
+            "key_points": len(minutes.key_points),
+            "todo_list": len(minutes.todo_list),
+            "decisions": len(minutes.decisions),
+        },
+    )
+    return minutes

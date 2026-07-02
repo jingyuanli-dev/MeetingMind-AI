@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 
 export type SummaryView = 'card' | 'markdown' | 'raw'
 export type ExportFormat = 'pdf' | 'markdown' | 'json'
 
 const props = defineProps<{
-  progress: number | null
+  streamText: string
   activeView: SummaryView
 }>()
 
@@ -14,16 +14,22 @@ const emit = defineEmits<{
   export: [format: ExportFormat]
 }>()
 
+const streamRef = ref<HTMLElement | null>(null)
+
 const viewOptions = [
   { label: '卡片视图', value: 'card' as const },
   { label: 'MD视图', value: 'markdown' as const },
   { label: '原始数据', value: 'raw' as const },
 ]
 
-const progressLabel = computed(() => {
-  const pct = props.progress ?? 0
-  return `摘要生成 ${Math.round(pct)}%`
-})
+watch(
+  () => props.streamText,
+  async () => {
+    await nextTick()
+    const el = streamRef.value
+    if (el) el.scrollTop = el.scrollHeight
+  },
+)
 
 function selectView(view: SummaryView) {
   emit('update:activeView', view)
@@ -36,16 +42,7 @@ function selectExport(format: ExportFormat) {
 
 <template>
   <div class="summary-state-bar">
-    <div class="progress-side">
-      <span class="progress-label">{{ progressLabel }}</span>
-      <el-progress
-        v-if="progress != null"
-        :percentage="progress"
-        :stroke-width="4"
-        :show-text="false"
-        class="progress-bar"
-      />
-    </div>
+    <blockquote ref="streamRef" class="ws-stream">{{ streamText }}</blockquote>
     <div class="toolbar">
       <el-segmented
         :model-value="activeView"
@@ -81,20 +78,20 @@ function selectExport(format: ExportFormat) {
   margin-bottom: 16px;
 }
 
-.progress-side {
+.ws-stream {
   flex: 1;
   min-width: 0;
-}
-
-.progress-label {
-  display: block;
-  font-size: 13px;
+  margin: 0;
+  padding: 8px 12px;
+  max-height: 120px;
+  overflow-y: auto;
+  border-left: 3px solid var(--mm-border);
+  background: var(--mm-bg-muted, #f5f7fa);
   color: var(--mm-text-secondary);
-  margin-bottom: 6px;
-}
-
-.progress-bar {
-  max-width: 280px;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .toolbar {

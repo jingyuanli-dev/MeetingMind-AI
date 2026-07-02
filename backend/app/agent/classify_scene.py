@@ -1,8 +1,9 @@
 from dataclasses import dataclass
 from typing import Literal
 
+from app.agent.agent_log import log_agent_node
 from app.models.task import ProgressCallback
-from app.services.llm_client import LLMClient
+from app.services.llm_client import LLMClient, build_llm_delta
 
 CONFIDENCE_THRESHOLD = 0.7
 RULE_CONFIDENCE = 0.85
@@ -38,6 +39,12 @@ async def classify_scene(
     if on_progress:
         on_progress("stage", {"name": "classifying", "progress": 18})
 
+    log_agent_node(
+        "classify_scene",
+        "start",
+        {"user_scene": scene, "text_len": len(text)},
+    )
+
     if scene:
         result = SceneClassification(scene_id=scene, confidence=1.0, source="user")
         _emit_classified(on_progress, result)
@@ -54,6 +61,8 @@ async def classify_scene(
     resp = await llm.chat_json(
         "你是会议场景分类器。返回 JSON: {scene_id, confidence}。scene_id 为 progress_sync/tech_review/general。",
         f"classify:\n{text[:3000]}",
+        on_delta=build_llm_delta(on_progress, "classify"),
+        label="classify",
     )
     scene_id = resp.get("scene_id", "general")
     confidence = float(resp.get("confidence", 0.5))
@@ -78,6 +87,15 @@ def _match_rules(text: str) -> SceneClassification | None:
 
 
 def _emit_classified(on_progress: ProgressCallback | None, result: SceneClassification) -> None:
+    log_agent_node(
+        "classify_scene",
+        "complete",
+        {
+            "scene_id": result.scene_id,
+            "confidence": result.confidence,
+            "source": result.source,
+        },
+    )
     if on_progress:
         on_progress("stage", {"name": "classifying", "progress": 25})
         on_progress(

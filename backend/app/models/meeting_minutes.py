@@ -35,7 +35,6 @@ class Decision(BaseModel):
 class MeetingMinutes(BaseModel):
     type: str | None = None
     started: str | None = None
-    time: str | None = None
     title: str | None = None
     scene_id: str
     industry: str = "software_dev"

@@ -148,7 +148,7 @@ class _RetryDecisionsLLM:
     def __init__(self) -> None:
         self.field_retry_calls = 0
 
-    async def chat_json(self, system: str, user: str) -> dict:
+    async def chat_json(self, system: str, user: str, **kwargs) -> dict:
         if "定向重提取" in system:
             self.field_retry_calls += 1
             return {
@@ -172,7 +172,7 @@ class _RetryDecisionsLLM:
 
 
 class _AlwaysFailLLM:
-    async def chat_json(self, system: str, user: str) -> dict:
+    async def chat_json(self, system: str, user: str, **kwargs) -> dict:
         return {
             "participants": [{"name": "张架构"}],
             "key_points": [],
@@ -221,6 +221,9 @@ async def test_circuit_breaker_after_max_retries(monkeypatch):
             llm=_AlwaysFailLLM(),
         )
     assert exc_info.value.field == "decisions"
+    assert exc_info.value.issues
+    assert any(issue.field == "decisions" for issue in exc_info.value.issues)
+    assert exc_info.value.details.get("failed_issues")
 
 
 @pytest.mark.asyncio

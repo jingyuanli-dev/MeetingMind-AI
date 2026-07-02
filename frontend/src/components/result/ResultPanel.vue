@@ -13,7 +13,6 @@ const props = defineProps<{ state: MeetingStreamState }>()
 const { workingMinutes, updateMinutes } = useWorkingMinutes(props.state)
 const activeView = ref<SummaryView>('card')
 
-const progress = computed(() => props.state.currentStage?.progress ?? null)
 const isExtracting = computed(() => props.state.currentStage?.name === 'extracting')
 
 function exportSummary(format: ExportFormat) {
@@ -45,14 +44,14 @@ function exportSummary(format: ExportFormat) {
 
     <template v-else>
       <SummaryStateBar
-        :progress="progress"
+        :stream-text="state.streamText"
         :active-view="activeView"
         @update:active-view="activeView = $event"
         @export="exportSummary"
       />
 
       <el-alert
-        v-if="state.error"
+        v-if="state.error && state.error.code !== 'pipeline_failed'"
         type="error"
         :title="state.error.message"
         :description="state.error.code"
@@ -93,13 +92,15 @@ function exportSummary(format: ExportFormat) {
 .result-panel {
   height: 100%;
   border: 1px solid var(--mm-border);
-  border-radius: 8px;
+  border-radius: var(--mm-card-radius);
+  box-shadow: var(--mm-card-shadow);
+  background: var(--mm-card-bg);
 }
 
 .result-panel :deep(.el-card__header) {
   padding: 16px 20px;
   border-bottom: 1px solid var(--mm-border);
-  background: #fff;
+  background: linear-gradient(to bottom, #fff, var(--mm-primary-soft));
 }
 
 .result-panel :deep(.el-card__body) {

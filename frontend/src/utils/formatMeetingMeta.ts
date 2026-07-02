@@ -32,11 +32,6 @@ export function formatDateTime(value: string | null | undefined): string {
   })
 }
 
-export function formatDuration(value: string | null | undefined): string {
-  if (!value?.trim()) return EMPTY
-  return value
-}
-
 export function inferHostName(participants: Participant[]): string {
   const host = participants.find((p) => p.role?.includes('主持'))
   return host?.name ?? EMPTY
@@ -66,4 +61,17 @@ export function formatTodoStatus(
 export function isTodoCompleted(index: number, extraInfo?: Record<string, unknown>): boolean {
   const uiStatus = extraInfo?.todo_ui_status as Record<number, string> | undefined
   return uiStatus?.[index] === '已完成'
+}
+
+export type TodoStatusKind = 'completed' | 'in-progress' | 'pending'
+
+export function getTodoStatusKind(
+  index: number,
+  apiStatus: 'confirmed' | 'tentative' | null | undefined,
+  extraInfo?: Record<string, unknown>,
+): TodoStatusKind {
+  const uiStatus = extraInfo?.todo_ui_status as Record<number, string> | undefined
+  if (uiStatus?.[index] === '已完成') return 'completed'
+  if (apiStatus === 'confirmed' || apiStatus === 'tentative') return 'in-progress'
+  return 'pending'
 }

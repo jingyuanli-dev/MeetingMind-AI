@@ -1,8 +1,10 @@
 ﻿import logging
+import traceback
 from pathlib import Path
 
 from app.config import INDUSTRY
 from app.agent import extract_minutes
+from app.agent.error_log import log_pipeline_error
 from app.agent.merge_and_validate import PipelineValidationError
 from app.services.llm_client import create_llm_client
 from app.services.task_manager import task_manager
@@ -42,9 +44,27 @@ class MinutesService:
                 {"meeting_id": meeting_id, "minutes": minutes.model_dump()},
             )
         except PipelineValidationError as e:
+            details = {"field": e.field, **e.details}
+            if e.issues and "issues" not in details:
+                details["issues"] = [
+                    {
+                        "field": issue.field,
+                        "rule": issue.rule,
+                        "message": issue.message,
+                        "index": issue.index,
+                    }
+                    for issue in e.issues
+                ]
+            log_pipeline_error(meeting_id, "pipeline_failed", str(e), details)
             self._emit_error(meeting_id, "pipeline_failed", str(e))
         except Exception as e:
             logger.exception("Minutes generation failed for %s", meeting_id)
+            log_pipeline_error(
+                meeting_id,
+                "pipeline_failed",
+                str(e),
+                {"traceback": traceback.format_exc()},
+            )
             self._emit_error(meeting_id, "pipeline_failed", str(e))
 
     def _emit_error(self, meeting_id: str, code: str, message: str) -> None:

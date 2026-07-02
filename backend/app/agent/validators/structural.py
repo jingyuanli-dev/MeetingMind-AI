@@ -1,10 +1,22 @@
+from typing import Any
+
 from pydantic import ValidationError
 
 from app.models.meeting_minutes import Decision, MeetingMinutes
+from app.agent.normalize_deadline import STANDARD_DEADLINE_RE
 from app.agent.validators.validation_issue import ValidationIssue
 
 _TENTATIVE_MARKERS = ("暂定", "待确认", "待讨论", "可能", "考虑中")
 _CONFIRMED_MARKERS = ("已确认", "已定", "确定采用", "最终决定")
+
+_TOP_LEVEL_FIELDS = frozenset({"participants", "key_points", "todo_list", "decisions"})
+
+
+def _field_from_error_loc(loc: tuple[Any, ...]) -> str:
+    for part in loc:
+        if isinstance(part, str) and part in _TOP_LEVEL_FIELDS:
+            return part
+    return "unknown"
 
 
 def validate_structure(
@@ -16,6 +28,7 @@ def validate_structure(
 
     issues.extend(_validate_item_fields(minutes, transcript_lower))
     issues.extend(_validate_owner_alignment(minutes))
+    issues.extend(_validate_deadline_format(minutes))
     issues.extend(_validate_schema(minutes))
     return issues
 
@@ -158,15 +171,55 @@ def _validate_owner_alignment(minutes: MeetingMinutes) -> list[ValidationIssue]:
     return issues
 
 
+def _validate_deadline_format(minutes: MeetingMinutes) -> list[ValidationIssue]:
+    issues: list[ValidationIssue] = []
+    for index, todo in enumerate(minutes.todo_list):
+        deadline = (todo.deadline or "").strip()
+        if not deadline:
+            continue
+        if STANDARD_DEADLINE_RE.match(deadline):
+            continue
+        issues.append(
+            ValidationIssue(
+                field="todo_list",
+                rule="deadline_format",
+                message=(
+                    f"todo_list[{index}].deadline「{deadline}」"
+                    "未符合 YYYY-MM-DD 或 YYYY-MM-DD HH:mm 格式"
+                ),
+                index=index,
+                severity="warning",
+            )
+        )
+    return issues
+
+
 def _validate_schema(minutes: MeetingMinutes) -> list[ValidationIssue]:
     try:
         MeetingMinutes.model_validate(minutes.model_dump())
     except ValidationError as exc:
-        return [
+        issues: list[ValidationIssue] = []
+        for error in exc.errors():
+            loc = tuple(error.get("loc", ()))
+            field = _field_from_error_loc(loc)
+            loc_text = ".".join(str(part) for part in loc) or "root"
+            message = error.get("msg", "Schema 校验失败")
+            if field == "unknown":
+                message = f"MeetingMinutes Schema 校验失败（loc={loc_text}）：{message}"
+            else:
+                message = f"MeetingMinutes Schema 校验失败：{message}"
+            issues.append(
+                ValidationIssue(
+                    field=field,  # type: ignore[arg-type]
+                    rule="schema",
+                    message=message,
+                )
+            )
+        return issues or [
             ValidationIssue(
-                field="participants",
+                field="unknown",
                 rule="schema",
-                message=f"MeetingMinutes Schema 校验失败：{exc.errors()[0]['msg']}",
+                message="MeetingMinutes Schema 校验失败",
             )
         ]
     return []

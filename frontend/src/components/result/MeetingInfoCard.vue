@@ -3,7 +3,6 @@ import { computed } from 'vue'
 import type { MeetingMinutes } from '../../types/meeting'
 import {
   formatDateTime,
-  formatDuration,
   formatMeetingTitle,
   formatParticipantDisplay,
   formatSceneType,
@@ -22,60 +21,64 @@ const meetingType = computed(
 </script>
 
 <template>
-  <el-card shadow="never" class="info-card">
-    <h3 class="card-title">{{ title }}</h3>
-    <dl class="meta-grid">
-      <div class="meta-row">
-        <dt>会议时间</dt>
-        <dd>{{ formatDateTime(minutes.started) }}</dd>
+  <div class="info-modules">
+    <section class="module-card">
+      <header class="module-card__header">
+        <span class="module-card__accent module-card__accent--info" />
+        <h3 class="module-card__title">基础信息</h3>
+      </header>
+      <div class="module-card__body">
+        <h4 class="meeting-title">{{ title }}</h4>
+        <dl class="meta-grid">
+          <div class="meta-row">
+            <dt>会议时间</dt>
+            <dd>{{ formatDateTime(minutes.started) }}</dd>
+          </div>
+          <div class="meta-row">
+            <dt>主持人</dt>
+            <dd>{{ host }}</dd>
+          </div>
+          <div class="meta-row">
+            <dt>会议类型</dt>
+            <dd>{{ meetingType }}</dd>
+          </div>
+        </dl>
       </div>
-      <div class="meta-row">
-        <dt>主持人</dt>
-        <dd>{{ host }}</dd>
+    </section>
+
+    <section class="module-card">
+      <header class="module-card__header">
+        <span class="module-card__accent module-card__accent--participants" />
+        <h3 class="module-card__title">参会人</h3>
+      </header>
+      <div class="module-card__body">
+        <div v-if="minutes.participants.length" class="participant-list">
+          <span
+            v-for="(p, i) in minutes.participants"
+            :key="i"
+            class="participant-chip"
+          >
+            {{ formatParticipantDisplay(p) }}
+          </span>
+        </div>
+        <p v-else class="empty-hint">—</p>
       </div>
-      <div class="meta-row meta-row--full">
-        <dt>参会人</dt>
-        <dd>
-          <template v-if="minutes.participants.length">
-            <span
-              v-for="(p, i) in minutes.participants"
-              :key="i"
-              class="participant"
-            >
-              {{ formatParticipantDisplay(p) }}
-            </span>
-          </template>
-          <span v-else>—</span>
-        </dd>
-      </div>
-      <div class="meta-row">
-        <dt>会议时长</dt>
-        <dd>{{ formatDuration(minutes.time) }}</dd>
-      </div>
-      <div class="meta-row">
-        <dt>会议类型</dt>
-        <dd>{{ meetingType }}</dd>
-      </div>
-    </dl>
-  </el-card>
+    </section>
+  </div>
 </template>
 
 <style scoped>
-.info-card {
-  border: 1px solid var(--mm-border);
-  border-radius: 8px;
-  margin-bottom: 12px;
+.info-modules {
+  display: flex;
+  flex-direction: column;
 }
 
-.info-card :deep(.el-card__body) {
-  padding: 16px 20px;
-}
-
-.card-title {
+.meeting-title {
   margin: 0 0 14px;
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 600;
-  color: var(--mm-title);
+  color: var(--mm-text-primary);
+  line-height: 1.4;
 }
 
 .meta-grid {
@@ -92,12 +95,6 @@ const meetingType = computed(
   line-height: 1.5;
 }
 
-.meta-row--full {
-  grid-column: 1 / -1;
-  flex-direction: column;
-  gap: 4px;
-}
-
 .meta-row dt {
   flex-shrink: 0;
   min-width: 64px;
@@ -108,20 +105,27 @@ const meetingType = computed(
 
 .meta-row dd {
   margin: 0;
-  color: #333;
+  color: var(--mm-text-primary);
 }
 
-.participant {
+.participant-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.participant-chip {
   display: inline-block;
-  margin-right: 12px;
-  margin-bottom: 4px;
+  padding: 4px 12px;
+  background: var(--mm-primary-soft);
+  color: var(--mm-primary);
+  border-radius: 16px;
+  font-size: 13px;
+  line-height: 1.4;
 }
 
-.participant::after {
-  content: '；';
-}
-
-.participant:last-child::after {
-  content: '';
+.empty-hint {
+  margin: 0;
+  color: var(--mm-text-tertiary);
 }
 </style>
